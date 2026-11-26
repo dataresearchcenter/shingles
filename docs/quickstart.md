@@ -8,4 +8,4 @@ Requires Python 3.11 or later.
 pip install shingles
 ```
 
-Language specific components will be available as extras, e.g. `pip install "shingles[ru]"` for Russian lemmatization.
+Lemmatization is an extra: `pip install "shingles[lemma]"` adds pymorphy3 (Russian) and simplemma (54 other languages), used through `shingles.lemma.profiles.profile_for(lang)`.

@@ -24,6 +24,9 @@ dependencies = [
     "nltk (>=3.9.2,<4.0.0)",
 ]
 
+[project.optional-dependencies]
+lemma = ["pymorphy3 (>=2.0.6,<3.0.0)", "simplemma (>=2.0.0,<3.0.0)"]
+
 [project.urls]
 Homepage = "https://darc.li/docs/shingles"
 Documentation = "https://darc.li/docs/shingles"
@@ -49,7 +52,7 @@ mkdocs-autorefs = "^1.4.5"
 putfs = {extras = ["client"], version = "^0.6.4"}
 
 [[tool.mypy.overrides]]
-module = ["nltk", "nltk.*"]
+module = ["nltk", "nltk.*", "pymorphy3", "pymorphy3.*"]
 ignore_missing_imports = true
 
 [build-system]

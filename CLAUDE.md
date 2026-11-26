@@ -16,6 +16,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - Never use em-dashes (`—`) in prose (docstrings, comments, docs, commit messages, PR text). Use a normal hyphen (`-`) or restructure the sentence.
 - In `docs/` markdown prose, keep each paragraph on a single line (do not hard-wrap; one line per paragraph, separated by blank lines). Code docstrings and comments wrap normally.
 - Import at module top level. Use a function-local (inline) import only to break a genuine circular dependency; a type-only import belongs under `if TYPE_CHECKING:` instead.
+- `__init__.py` files only re-export: imports, `__all__` and `__version__`, never logic (functions, classes, constants, setup code). Put the code in a module (e.g. `main.py`, as in `ftmq/query/main.py`) and re-export it from `__init__.py`.
 
 ## Environment
 
@@ -58,7 +59,7 @@ Consumers, in integration order: juditha (its offset-preserving tokenizer and Ah
 | `canary` | done | `CANARY` text: tricky samples plus every 31st codepoint of planes 0-3; profile tags hash the output on it |
 | `match` | done | `PhraseMatcher`: Aho-Corasick (ahocorasick-rs) over a padded token stream, leftmost-longest, `Match` with token indexes and original offsets |
 | `segment` | done | `paragraphs`, `sentences` (never cross paragraphs), `SentenceSplitter` protocol, `PunktSplitter` (nltk punkt per language, ISO 639-1/-3 codes, English fallback). Not exported from `shingles/__init__` so `import shingles` stays free of nltk |
-| `lemma` | planned | Pluggable lemmatizers with a form -> lemma cache (`[ru]` pymorphy3) |
+| `lemma` | done | `Lemmatizer` protocol in `lemma/main.py` (`id` + `__call__`), plugged into `Normalizer` between rigour normalization and `maybe_ascii`. `[lemma]` extra: `lemma.russian.RussianLemmatizer` (pymorphy3, Russian letters only, own LRU cache; knows names), `lemma.simple.SimplemmaLemmatizer` (54 languages incl. Ukrainian, output casefolded), `lemma.profiles.profile_for(lang)` picks the backend and returns one cached `fold1-{code}` profile per language, `FOLD_V1` for unsupported languages. Not re-exported from `shingles.lemma`, which `normalize` imports. The lemmatizer id (backend + dictionary version) is part of the profile tag |
 | `stats` | planned | Streaming n-gram TF / DF, collocation scores |
 | `fingerprint` | planned | Exact (xxh3), MinHash / LSH, winnowing |
 | `chunk` | planned | Sentence-aware chunking to a budget, chunk ids from fingerprints |

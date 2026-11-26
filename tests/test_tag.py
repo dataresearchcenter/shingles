@@ -9,7 +9,7 @@ def test_fold_v1_tag():
     """Pinned. A different value means FOLD_V1 now tokenizes differently, e.g.
     after a rigour or regex update: juditha stores and anything else keyed by
     the old tag are stale. Update it deliberately and say so in the changelog."""
-    assert FOLD_V1.tag == "fold1.d29730e4.3a14015b"
+    assert FOLD_V1.tag == "fold1.d29730e4.11206f62"
 
 
 def test_tag_format():

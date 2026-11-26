@@ -40,15 +40,16 @@ class Profile:
         Store it with anything derived from the profile's output (patterns,
         fingerprints, caches) and treat a different tag as stale.
         """
-        config = "\x1f".join(
-            (
-                self.pattern.pattern,
-                str(self.pattern.flags),
-                str(int(self.normalizer.flags)),
-                str(self.normalizer.ascii),
-                self.strip,
-            )
-        )
+        settings = [
+            self.pattern.pattern,
+            str(self.pattern.flags),
+            str(int(self.normalizer.flags)),
+            str(self.normalizer.ascii),
+            self.strip,
+        ]
+        if self.normalizer.lemmatizer is not None:
+            settings.append(self.normalizer.lemmatizer.id)
+        config = "\x1f".join(settings)
         output = "".join(
             f"{t.form}\x1f{t.start}\x1f{t.end}\x1e" for t in tokenize(CANARY, self)
         )

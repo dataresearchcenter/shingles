@@ -3,6 +3,8 @@ from dataclasses import dataclass
 from rigour.text.normalize import Normalize, normalize
 from rigour.text.translit import maybe_ascii
 
+from shingles.lemma import Lemmatizer
+
 
 @dataclass(frozen=True)
 class Normalizer:
@@ -16,15 +18,19 @@ class Normalizer:
         flags: rigour normalization flags.
         ascii: Transliterate the result (Latin, Cyrillic, Greek, Armenian,
             Georgian, Hangul; other scripts pass through).
+        lemmatizer: Applied after normalization, before transliteration.
     """
 
     flags: Normalize
     ascii: bool = False
+    lemmatizer: Lemmatizer | None = None
 
     def __call__(self, text: str) -> str:
         normalized = normalize(text, self.flags)
         if normalized is None:
             return ""
+        if self.lemmatizer is not None:
+            normalized = self.lemmatizer(normalized)
         if self.ascii:
             return maybe_ascii(normalized)
         return normalized
