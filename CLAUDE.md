@@ -1,0 +1,71 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Behaviour rules for code agents
+
+1. Don’t assume. Don’t hide confusion. Surface tradeoffs.
+2. Minimum code that solves the problem. Nothing speculative.
+3. Touch only what you must. Clean up only your own mess.
+4. Define success criteria. Loop until verified.
+
+## Conventions
+
+- Keep docstrings and docs short, only the essentials; the audience is developers. No reasoning essays. Inline comments only where the code would surprise otherwise. Docstrings carry Args / Returns only for public API documented in `docs/` (rendered via mkdocstrings, see `docs/reference/`); keep their `Example(s):` sections.
+- No section banners (`# --- ... ---`, `// --- ... ---`) in code or tests: a comment explains surprising code, it doesn't divide a file.
+- Never use em-dashes (`—`) in prose (docstrings, comments, docs, commit messages, PR text). Use a normal hyphen (`-`) or restructure the sentence.
+- In `docs/` markdown prose, keep each paragraph on a single line (do not hard-wrap; one line per paragraph, separated by blank lines). Code docstrings and comments wrap normally.
+- Import at module top level. Use a function-local (inline) import only to break a genuine circular dependency; a type-only import belongs under `if TYPE_CHECKING:` instead.
+
+## Environment
+
+Use the virtualenv at `.venv` for all commands (`.venv/bin/python`, `.venv/bin/pytest`). Poetry manages dependencies (`make install` = `poetry install --with dev --all-extras`). normality (via rigour) requires PyICU, which builds from source: a fresh environment needs `libicu-dev pkg-config build-essential`.
+
+## Common Commands
+
+```bash
+make install      # poetry install --with dev --all-extras
+make test         # pytest with coverage
+make lint         # flake8
+make typecheck    # mypy --strict shingles
+make pre-commit   # all pre-commit hooks (needs a git repo)
+make documentation  # zensical build + putfs sync to darc.li/docs/shingles
+```
+
+## Project
+
+`shingles` provides document and corpus scale text primitives: tokenization, sentence segmentation, chunking, fingerprinting, lemma hooks, streaming n-gram statistics and phrase matching. rigour covers short entity values (names, addresses, identifiers) and is used here for normalization and transliteration; everything at document and corpus scale lives here. The design and its rationale are in `DRAFT.md`.
+
+Out of scope: machine translation, embeddings, NER, FollowTheMoney entities, and selection policy (which phrases to translate, which chunks to embed). Those belong to the consumers.
+
+Consumers, in integration order: juditha (its offset-preserving tokenizer and Aho-Corasick matching move here), ftm-translate (gloss mode: corpus phrase table), ftm-vectorize (chunker, chunk fingerprints as embedding cache keys, frequency tables), ftm-analyze (shared chunking and segmentation, dedup of repeated text).
+
+## Design rules
+
+- Every function returns spans with `[start, end)` codepoint offsets into the original string.
+- Normalization is versioned: a profile tag goes into every fingerprint and matcher, so a normalizer change can't silently break cache keys or pattern files.
+- Streaming API (iterator in, iterator out), deterministic, no global state.
+- Pure-Python reference implementation first, with columnar batch outputs where volume matters. A Rust core (maturin, following rigour's setup) may replace hot paths later behind the same API; the Python code then stays as fallback and test oracle.
+- Language specific components are optional extras.
+
+## Modules
+
+| Module | Status | Purpose |
+|---|---|---|
+| `types` | done | `Token` (form, original, start, end), `Span` |
+| `normalize` | done | `Normalizer` (rigour flags + optional `maybe_ascii`, memoized per surface form), `ICU_FOLD`, `icu_normalize` |
+| `tokenize` | done | `Profile`, `FOLD_V1` (words of `[\p{L}\p{N}_'-]` with combining marks inside, via the `regex` package), `tokenize`, `tokenize_forms`; per-surface form cache |
+| `match` | done | `PhraseMatcher`: Aho-Corasick (ahocorasick-rs) over a padded token stream, leftmost-longest, `Match` with token indexes and original offsets |
+| `segment` | planned | Paragraphs and sentences (nltk punkt by default) |
+| `lemma` | planned | Pluggable lemmatizers with a form -> lemma cache (`[ru]` pymorphy3) |
+| `stats` | planned | Streaming n-gram TF / DF, collocation scores |
+| `fingerprint` | planned | Exact (xxh3), MinHash / LSH, winnowing |
+| `chunk` | planned | Sentence-aware chunking to a budget, chunk ids from fingerprints |
+
+## Persisted behaviour
+
+juditha stores `FOLD_V1` output (`automaton.txt` patterns, the index's `tokens` field), so any change to `FOLD_V1` or `PhraseMatcher` output requires rebuilding juditha stores; call it out in the changelog. `tests/reference/juditha_v1.py` is a frozen copy of the juditha 4.8.1 tokenizer and matcher. `tests/test_tokenize.py` and `tests/test_match.py` compare against it (hypothesis, plus a sweep over every codepoint) for all text except the characters `FOLD_V1` handles differently on purpose: combining marks (kept inside words), word characters whose normalization contains whitespace (removed from forms) and characters only the `regex` package's newer Unicode tables assign. Those get their own tests. Never edit the reference to make a test pass.
+
+## Testing
+
+`make test` (or `.venv/bin/pytest`). If rigour fails to import with `ZoneInfoNotFoundError`, the environment has a POSIX `TZ` value (e.g. `CET-1`) that rigour passes to `ZoneInfo`: run with `TZ=UTC`.

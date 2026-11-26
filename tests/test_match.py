@@ -1,0 +1,82 @@
+from hypothesis import given, settings
+from hypothesis import strategies as st
+from reference import juditha_v1
+
+from shingles.match import Match, PhraseMatcher
+from shingles.tokenize import tokenize, tokenize_forms
+
+
+def _pattern(name):
+    return " ".join(tokenize_forms(name))
+
+
+def _find(patterns, text):
+    matcher = PhraseMatcher(_pattern(p) for p in patterns)
+    return list(matcher.find(tokenize(text)))
+
+
+def test_match_offsets():
+    text = "xxxx European Parliament is important."
+    (m,) = _find(["European Parliament"], text)
+    assert m == Match(0, 1, 2, 5, 24)
+    assert text[m.start : m.end] == "European Parliament"
+
+
+def test_match_adjacent():
+    text = "European Parliament European Council met."
+    matches = _find(["European Parliament", "European Council"], text)
+    assert [text[m.start : m.end] for m in matches] == [
+        "European Parliament",
+        "European Council",
+    ]
+
+
+def test_match_folded():
+    text = "Treffen mit MÜLLER GmbH und Владимир Путин."
+    matches = _find(["Müller GmbH", "Vladimir Putin"], text)
+    assert [text[m.start : m.end] for m in matches] == [
+        "MÜLLER GmbH",
+        "Владимир Путин",
+    ]
+
+
+def test_match_token_boundaries():
+    assert _find(["Berlin"], "Berliner Strasse") == []
+    assert _find(["Berlin"], "WestBerlin") == []
+    (m,) = _find(["Berlin"], "(Berlin)")
+    assert (m.start, m.end) == (1, 7)
+
+
+def test_match_leftmost_longest():
+    text = "The European Parliament Committee met."
+    patterns = ["European Parliament", "European Parliament Committee"]
+    (m,) = _find(patterns, text)
+    assert m.pattern == 1
+    assert text[m.start : m.end] == "European Parliament Committee"
+
+
+def test_match_empty():
+    assert _find(["Berlin"], "") == []
+    assert _find(["Berlin"], "...") == []
+    assert _find([], "Berlin") == []
+
+
+WORDS = ["berlin", "Hamburg", "Müller", "GmbH", "Владимир", "Путин", "o'neil", "x"]
+SEPARATORS = [" ", ", ", ". ", " - ", "\n", "  "]
+
+
+@given(
+    patterns=st.lists(
+        st.lists(st.sampled_from(WORDS), min_size=1, max_size=3).map(" ".join),
+        max_size=6,
+    ),
+    words=st.lists(st.sampled_from(WORDS), max_size=20),
+    seps=st.lists(st.sampled_from(SEPARATORS), min_size=20, max_size=20),
+)
+@settings(max_examples=2000)
+def test_match_parity(patterns, words, seps):
+    norm = sorted({_pattern(p) for p in patterns})
+    text = "".join(w + s for w, s in zip(words, seps))
+    expected = juditha_v1.extract(juditha_v1.build_automaton(norm), text)
+    matches = PhraseMatcher(norm).find(tokenize(text))
+    assert [(m.pattern, m.first, m.last, m.start, m.end) for m in matches] == expected

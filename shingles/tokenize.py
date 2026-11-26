@@ -1,0 +1,93 @@
+from dataclasses import dataclass
+from functools import lru_cache
+
+import regex
+
+from shingles.normalize import ICU_FOLD, Normalizer
+from shingles.types import Token
+
+
+@dataclass(frozen=True)
+class Profile:
+    """How text is split into tokens and how each token is normalized.
+
+    Attributes:
+        name: Profile identifier.
+        pattern: Regex matching one token in the original text.
+        normalizer: Applied to each token on its own.
+        strip: Characters stripped from both ends of a normalized form.
+    """
+
+    name: str
+    pattern: regex.Pattern[str]
+    normalizer: Normalizer
+    strip: str = ""
+
+    def __hash__(self) -> int:
+        # profiles key the per-token cache, the generated field hash is slow
+        return hash(self.name)
+
+
+FOLD_V1 = Profile(
+    name="fold1",
+    pattern=regex.compile(r"[\p{L}\p{N}_'-][\p{L}\p{N}\p{M}_'-]*"),
+    normalizer=ICU_FOLD,
+    strip="'-",
+)
+"""Words of letters, digits, `_`, `'` and `-`, with combining marks kept inside
+them (Devanagari vowel signs, Arabic harakat, decomposed accents), each folded
+with [ICU_FOLD][shingles.normalize.ICU_FOLD]; whitespace that normalization
+introduces is removed and `'` / `-` are stripped from both ends. Tokens with an
+empty form are dropped. juditha stores persist its output: changing it requires
+rebuilding them."""
+
+
+def tokenize(text: str, profile: Profile = FOLD_V1) -> list[Token]:
+    """Split `text` into normalized tokens with offsets into `text`.
+
+    Args:
+        text: Original text.
+        profile: Tokenizer profile.
+
+    Returns:
+        Tokens in text order.
+
+    Example:
+        ```python
+        tokenize("Müller, Straße")
+        # [Token(form="muller", original="Müller", start=0, end=6),
+        #  Token(form="strasse", original="Straße", start=8, end=14)]
+        ```
+    """
+    tokens: list[Token] = []
+    for match in profile.pattern.finditer(text):
+        original = match.group()
+        form = _form(original, profile)
+        if form:
+            tokens.append(Token(form, original, match.start(), match.end()))
+    return tokens
+
+
+# surface forms follow Zipf's law, so a bounded memo hits most calls
+@lru_cache(maxsize=2**17)
+def _form(original: str, profile: Profile) -> str:
+    # NFKC expands a few characters into several words (U+FDFA) or a space
+    # plus a mark (isolated Arabic harakat); forms never contain whitespace
+    form = "".join(profile.normalizer(original).split())
+    return form.strip(profile.strip)
+
+
+@lru_cache(maxsize=100_000)
+def tokenize_forms(text: str, profile: Profile = FOLD_V1) -> tuple[str, ...]:
+    """Normalized forms of the tokens in `text`, cached.
+
+    Use this when offsets aren't needed, e.g. for building patterns.
+
+    Args:
+        text: Original text.
+        profile: Tokenizer profile.
+
+    Returns:
+        Token forms in text order.
+    """
+    return tuple(t.form for t in tokenize(text, profile))
