@@ -56,7 +56,7 @@ Consumers, in integration order: juditha (its offset-preserving tokenizer and Ah
 | `normalize` | done | `Normalizer` (rigour flags + optional `maybe_ascii`, memoized per surface form), `ICU_FOLD`, `icu_normalize` |
 | `tokenize` | done | `Profile`, `FOLD_V1` (words of `[\p{L}\p{N}_'-]` with combining marks inside, via the `regex` package), `tokenize`, `tokenize_forms`; per-surface form cache |
 | `match` | done | `PhraseMatcher`: Aho-Corasick (ahocorasick-rs) over a padded token stream, leftmost-longest, `Match` with token indexes and original offsets |
-| `segment` | planned | Paragraphs and sentences (nltk punkt by default) |
+| `segment` | done | `paragraphs`, `sentences` (never cross paragraphs), `SentenceSplitter` protocol, `PunktSplitter` (nltk punkt per language, ISO 639-1/-3 codes, English fallback). Not exported from `shingles/__init__` so `import shingles` stays free of nltk |
 | `lemma` | planned | Pluggable lemmatizers with a form -> lemma cache (`[ru]` pymorphy3) |
 | `stats` | planned | Streaming n-gram TF / DF, collocation scores |
 | `fingerprint` | planned | Exact (xxh3), MinHash / LSH, winnowing |

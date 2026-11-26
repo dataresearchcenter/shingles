@@ -2,6 +2,7 @@ all: clean install test
 
 install:
 	poetry install --with dev --all-extras
+	poetry run python -c "import nltk; nltk.download('punkt_tab', quiet=True)"
 
 lint:
 	poetry run flake8 shingles --count --select=E9,F63,F7,F82 --show-source --statistics

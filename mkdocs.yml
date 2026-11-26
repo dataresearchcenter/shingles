@@ -7,6 +7,7 @@ nav:
   - Reference:
     - shingles.tokenize: reference/tokenize.md
     - shingles.match: reference/match.md
+    - shingles.segment: reference/segment.md
     - shingles.normalize: reference/normalize.md
     - shingles.types: reference/types.md
 theme:
