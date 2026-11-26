@@ -1,8 +1,10 @@
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import cached_property, lru_cache
 
 import regex
+import xxhash
 
+from shingles.canary import CANARY
 from shingles.normalize import ICU_FOLD, Normalizer
 from shingles.types import Token
 
@@ -26,6 +28,31 @@ class Profile:
     def __hash__(self) -> int:
         # profiles key the per-token cache, the generated field hash is slow
         return hash(self.name)
+
+    @cached_property
+    def tag(self) -> str:
+        """Version of this profile's behaviour: `{name}.{config}.{canary}`.
+
+        `config` hashes the declared settings, `canary` the profile's output on
+        [CANARY][shingles.canary.CANARY]. The tag changes when the settings
+        change, and when a rigour, regex or Unicode update changes what the
+        profile produces; it stays the same for updates that change nothing.
+        Store it with anything derived from the profile's output (patterns,
+        fingerprints, caches) and treat a different tag as stale.
+        """
+        config = "\x1f".join(
+            (
+                self.pattern.pattern,
+                str(self.pattern.flags),
+                str(int(self.normalizer.flags)),
+                str(self.normalizer.ascii),
+                self.strip,
+            )
+        )
+        output = "".join(
+            f"{t.form}\x1f{t.start}\x1f{t.end}\x1e" for t in tokenize(CANARY, self)
+        )
+        return f"{self.name}.{_hash8(config)}.{_hash8(output)}"
 
 
 FOLD_V1 = Profile(
@@ -66,6 +93,10 @@ def tokenize(text: str, profile: Profile = FOLD_V1) -> list[Token]:
         if form:
             tokens.append(Token(form, original, match.start(), match.end()))
     return tokens
+
+
+def _hash8(text: str) -> str:
+    return xxhash.xxh3_64_hexdigest(text.encode())[:8]
 
 
 # surface forms follow Zipf's law, so a bounded memo hits most calls

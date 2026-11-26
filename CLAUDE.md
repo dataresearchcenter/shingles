@@ -54,7 +54,8 @@ Consumers, in integration order: juditha (its offset-preserving tokenizer and Ah
 |---|---|---|
 | `types` | done | `Token` (form, original, start, end), `Span` |
 | `normalize` | done | `Normalizer` (rigour flags + optional `maybe_ascii`, memoized per surface form), `ICU_FOLD`, `icu_normalize` |
-| `tokenize` | done | `Profile`, `FOLD_V1` (words of `[\p{L}\p{N}_'-]` with combining marks inside, via the `regex` package), `tokenize`, `tokenize_forms`; per-surface form cache |
+| `tokenize` | done | `Profile`, `FOLD_V1` (words of `[\p{L}\p{N}_'-]` with combining marks inside, via the `regex` package), `tokenize`, `tokenize_forms`; per-surface form cache; `Profile.tag` (`{name}.{config}.{canary}`) versions a profile's behaviour |
+| `canary` | done | `CANARY` text: tricky samples plus every 31st codepoint of planes 0-3; profile tags hash the output on it |
 | `match` | done | `PhraseMatcher`: Aho-Corasick (ahocorasick-rs) over a padded token stream, leftmost-longest, `Match` with token indexes and original offsets |
 | `segment` | done | `paragraphs`, `sentences` (never cross paragraphs), `SentenceSplitter` protocol, `PunktSplitter` (nltk punkt per language, ISO 639-1/-3 codes, English fallback). Not exported from `shingles/__init__` so `import shingles` stays free of nltk |
 | `lemma` | planned | Pluggable lemmatizers with a form -> lemma cache (`[ru]` pymorphy3) |
@@ -65,6 +66,8 @@ Consumers, in integration order: juditha (its offset-preserving tokenizer and Ah
 ## Persisted behaviour
 
 juditha stores `FOLD_V1` output (`automaton.txt` patterns, the index's `tokens` field), so any change to `FOLD_V1` or `PhraseMatcher` output requires rebuilding juditha stores; call it out in the changelog. `tests/reference/juditha_v1.py` is a frozen copy of the juditha 4.8.1 tokenizer and matcher. `tests/test_tokenize.py` and `tests/test_match.py` compare against it (hypothesis, plus a sweep over every codepoint) for all text except the characters `FOLD_V1` handles differently on purpose: combining marks (kept inside words), word characters whose normalization contains whitespace (removed from forms) and characters only the `regex` package's newer Unicode tables assign. Those get their own tests. Never edit the reference to make a test pass.
+
+`Profile.tag` makes such changes visible: it hashes a profile's settings and its output on `CANARY`, so it changes when a rigour, regex or Unicode update changes tokenization, and stays put when an update changes nothing. `tests/test_tag.py` pins `FOLD_V1.tag`: when it fails after a dependency bump, tokenization changed. Update the pinned value deliberately and note in the changelog that juditha stores need a rebuild.
 
 ## Testing
 

@@ -10,6 +10,7 @@ nav:
     - shingles.segment: reference/segment.md
     - shingles.normalize: reference/normalize.md
     - shingles.types: reference/types.md
+    - shingles.canary: reference/canary.md
 theme:
   name: material
   logo: https://darcdn.et/style/logos/darc/svg/DARC-Logo-RGB-Horizontal-Neg.svg
