@@ -5,13 +5,13 @@ How the modules chain into the tasks they were built for. The examples use a Rus
 ## Pick a profile
 
 ```python
-from shingles import tokenize
 from shingles.lemma.profiles import profile_for
+from shingles.tokenize import tokenize
 
 profile = profile_for("ru")  # FOLD_V1 for languages without a lemmatizer
 tokens = tokenize(text, profile)
 [t.form for t in tokens]  # ["nalogovy", "sluzhba", "provesti", ...]
-profile.tag  # "fold1-ru.5628e92c.93fc5e80", store it with anything derived
+profile.tag  # "fold1-ru.101e51b6.10950231", store it with anything derived
 ```
 
 Use one profile per corpus and language, and the same one for everything you compare: the phrases you match, the texts you fingerprint, the documents you count.
@@ -23,10 +23,11 @@ Count n-grams over the corpus and score them as collocations, leaving out names 
 ```python
 import heapq
 
-from shingles import phrase_mask, tokenize
 from shingles.fingerprint import seen_mask, winnow
+from shingles.match import phrase_mask
 from shingles.segment import sentences
 from shingles.stats import NgramCounter, score, token_breaks
+from shingles.tokenize import tokenize
 
 counter = NgramCounter(n=3, tag=profile.tag)
 seen: set[int] = set()
@@ -72,36 +73,27 @@ for chunk in chunk_text(text, "ru"):
 
 ## Duplicates
 
-Exact duplicates share an `exact` key. Near-duplicate documents (forwarded mails, OCR variants of one scan, filled-in templates) share LSH band keys; confirm the candidates with `similarity`:
+Exact duplicates share an `exact` key. Near-duplicate documents (forwarded mails, OCR variants of one scan, filled-in templates) and passages shared by otherwise different texts (quoted replies, copied sections) come from `shingles.duplicates`, which compares each text with the ones before it:
 
 ```python
-from collections import defaultdict
+from shingles.duplicates import near_duplicates, overlaps
+from shingles.fingerprint import MinHashLSH
 
-from shingles.fingerprint import MinHashLSH, similarity
+for dup in near_duplicates(texts, MinHashLSH(profile), threshold=0.8):
+    print(dup.index, "is a near-duplicate of", dup.similar_to)
 
-lsh = MinHashLSH(profile)
-buckets: dict[str, list[int]] = defaultdict(list)  # or an anystore store
-signatures = []
-for i, text in enumerate(texts):
-    signature = lsh.signature(text)
-    candidates: set[int] = set()
-    for key in lsh.keys(signature):
-        candidates.update(buckets[key])
-        buckets[key].append(i)
-    for j in sorted(candidates):
-        if similarity(signatures[j], signature) >= 0.8:
-            print(i, "is a near-duplicate of", j)
-    signatures.append(signature)
+for passage in overlaps(texts, profile):
+    print(passage.index, passage.text)
 ```
 
-Passages shared by otherwise different texts (quoted replies, copied sections) come from `winnow` and `seen_mask`, as in the counting loop above: `seen_mask` returns the token ranges whose fingerprints are in `seen`, `tokens[first].start` to `tokens[last].end` in characters.
+Both keep the fingerprints of every text in memory. For a corpus beyond that, keep them in a store of your own: the band keys of `MinHashLSH.keys` as buckets (see its example), the hashes of `winnow` for `seen_mask` as in the counting loop above.
 
 ## Known phrases
 
 For one list of phrases, e.g. a watchlist, build the matcher once and run it over every text:
 
 ```python
-from shingles import PhraseMatcher, phrase_patterns
+from shingles.match import PhraseMatcher, phrase_patterns
 
 patterns = phrase_patterns(names, profile)
 matcher = PhraseMatcher(patterns)

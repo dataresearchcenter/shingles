@@ -12,15 +12,19 @@ Document and corpus scale text primitives for the [OpenAleph](https://openaleph.
 
 `shingles` complements [rigour](https://github.com/opensanctions/rigour), which normalizes short entity values (names, addresses, identifiers), with everything that works at document and corpus scale. It is used by [juditha](https://github.com/dataresearchcenter/juditha), [ftm-translate](https://github.com/openaleph/ftm-translate), [ftm-vectorize](https://github.com/openaleph/ftm-vectorize) and [ftm-analyze](https://github.com/openaleph/ftm-analyze).
 
-## Status
+## Installation
 
-Early development, no release yet.
+```bash
+pip install shingles
+```
+
+Lemmatization is an extra: `pip install "shingles[lemma]"`. See the [documentation](https://darc.li/docs/shingles/) for a guide and the command line.
 
 ## Design rules
 
 - Every function returns spans with `(start, end)` character offsets into the original text.
 - Normalization is versioned, and the version goes into every fingerprint, so changing the normalizer can't silently break cache keys.
-- The API is streaming (iterator in, iterator out), deterministic, and has no global state.
+- Texts are processed one at a time, so a corpus streams through. Results are deterministic, and the only module state is caches.
 - Language specific components are optional extras.
 
 ## License

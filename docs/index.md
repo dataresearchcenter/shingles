@@ -5,7 +5,7 @@ Document and corpus scale text primitives for the [OpenAleph](https://openaleph.
 `shingles` complements [rigour](https://github.com/opensanctions/rigour), which normalizes short entity values (names, addresses, identifiers), with everything that works at document and corpus scale.
 
 !!! warning
-    Early development, no release yet. The API is not stable.
+    The API is not stable yet and can change between 0.x releases.
 
 ## Modules
 
@@ -17,8 +17,11 @@ Document and corpus scale text primitives for the [OpenAleph](https://openaleph.
 | [chunk](reference/chunk.md) | Pieces up to a size budget, cut on paragraph and sentence boundaries, for embedding or NER | `chunk_text` |
 | [match](reference/match.md) | Known phrases (names, terms) in a text, and masks to leave them out | `PhraseMatcher`, `phrase_patterns`, `phrase_mask` |
 | [fingerprint](reference/fingerprint.md) | Cache keys, exact and near-duplicate texts, passages shared between texts | `exact`, `MinHashLSH`, `winnow`, `seen_mask` |
+| [duplicates](reference/duplicates.md) | Near-duplicates and shared passages across a list of texts, held in memory | `near_duplicates`, `overlaps` |
 | [stats](reference/stats.md) | N-gram counts over a corpus and collocation scores, e.g. to find the phrases to translate | `NgramCounter`, `token_breaks`, `score` |
 | [normalize](reference/normalize.md) | The per-token normalizers profiles are made of | `Normalizer`, `ICU_FOLD` |
+
+Import from the module you need, e.g. `from shingles.tokenize import tokenize`. `shingles` itself exports nothing, so a module only loads its own dependencies.
 
 The [guide](guide.md) shows how they chain, the [command line](cli.md) runs them on text files.
 

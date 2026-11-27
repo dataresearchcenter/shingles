@@ -30,6 +30,7 @@ make test         # pytest with coverage
 make lint         # flake8
 make typecheck    # mypy --strict shingles
 make pre-commit   # all pre-commit hooks (needs a git repo)
+make release      # cz bump: version, CHANGELOG.md, tag vX.Y.Z (pushing the tag publishes to PyPI)
 make documentation  # zensical build + putfs sync to darc.li/docs/shingles
 ```
 
@@ -48,32 +49,38 @@ Consumers, in integration order: juditha (its offset-preserving tokenizer and Ah
 - Streaming API (iterator in, iterator out), deterministic, no global state.
 - Pure-Python reference implementation first, with columnar batch outputs where volume matters. A Rust core (maturin, following rigour's setup) may replace hot paths later behind the same API; the Python code then stays as fallback and test oracle.
 - Language specific components are optional extras.
+- `shingles/__init__.py` holds only `__version__`. Every module is independent and imported as `shingles.<module>`, so that using one doesn't load the dependencies of the others (numpy, nltk, anystore). `tests/test_package.py` checks that `import shingles` loads nothing else.
 
 ## Modules
 
 | Module | Status | Purpose |
 |---|---|---|
 | `types` | done | `Token` (form, original, start, end), `Span` |
-| `normalize` | done | `Normalizer` (rigour flags + optional `maybe_ascii`, memoized per surface form), `ICU_FOLD`, `icu_normalize` |
-| `tokenize` | done | `Profile`, `FOLD_V1` (words of `[\p{L}\p{N}_'-]` with combining marks inside, via the `regex` package), `tokenize`, `tokenize_forms`; per-surface form cache; `Profile.tag` (`{name}.{config}.{canary}`) versions a profile's behaviour |
-| `canary` | done | `CANARY` text: tricky samples plus every 31st codepoint of planes 0-3; profile tags hash the output on it |
-| `match` | done | `PhraseMatcher`: Aho-Corasick (ahocorasick-rs) over a padded token stream, leftmost-longest, `Match` with token indexes and original offsets. `phrase_patterns(phrases, profile)` builds patterns from phrases as written. `phrase_mask(tokens, phrases, profile)`: token ranges of phrases the consumer passes in (names from NER, known entities) for `NgramCounter.update(mask=...)`; shingles doesn't detect names itself |
-| `segment` | done | `paragraphs`, `sentences` (never cross paragraphs), `SentenceSplitter` protocol, `PunktSplitter` (nltk punkt per language, ISO 639-1/-3 codes, English fallback). Not exported from `shingles/__init__` so `import shingles` stays free of nltk |
-| `lemma` | done | `Lemmatizer` protocol in `lemma/main.py` (`id` + `__call__`), plugged into `Normalizer` between rigour normalization and `maybe_ascii`. `[lemma]` extra: `lemma.russian.RussianLemmatizer` (pymorphy3, Russian letters only, own LRU cache; knows names), `lemma.simple.SimplemmaLemmatizer` (54 languages incl. Ukrainian, output casefolded), `lemma.profiles.profile_for(lang)` picks the backend and returns one cached `fold1-{code}` profile per language, `FOLD_V1` for unsupported languages. Not re-exported from `shingles.lemma`, which `normalize` imports. The lemmatizer id (backend + dictionary version) is part of the profile tag |
+| `normalize` | done | `Normalizer` (rigour flags + optional `maybe_ascii`, memoized per surface form; with `ascii` the typographic apostrophes and hyphens U+2018, U+2019, U+2010, U+2011 become `'` and `-` in every script, before lemmatizing), `ICU_FOLD` |
+| `tokenize` | done | `Profile`, `FOLD_V1` (words of `[\p{L}\p{N}_'-]` plus typographic apostrophes and hyphens, with combining marks inside, via the `regex` package), `tokenize`, `tokenize_forms`; per-surface form cache; `Profile.tag` (`{name}.{config}.{canary}`) versions a profile's behaviour |
+| `canary` | done | `CANARY` text: tricky samples, every 31st codepoint of planes 0-3 and every codepoint of the Latin, Greek, Cyrillic, Armenian and Georgian blocks (the alphabets rigour transliterates letter by letter); profile tags hash the output on it |
+| `match` | done | `PhraseMatcher`: Aho-Corasick (ahocorasick-rs) over a padded token stream, leftmost-longest, `Match` with token indexes and original offsets; rejects empty patterns and stray spaces. `phrase_patterns(phrases, profile)` builds patterns from phrases as written. `phrase_mask(tokens, phrases, profile)`: token ranges of phrases the consumer passes in (names from NER, known entities) for `NgramCounter.update(mask=...)`; shingles doesn't detect names itself |
+| `segment` | done | `paragraphs`, `sentences` (never cross paragraphs), `SentenceSplitter` protocol, `PunktSplitter` (nltk punkt per language, ISO 639-1/-3 codes, English fallback). |
+| `lemma` | done | `Lemmatizer` protocol in `lemma/main.py` (`id` + `__call__`), plugged into `Normalizer` between rigour normalization and `maybe_ascii`. `[lemma]` extra: `lemma.russian.RussianLemmatizer` (pymorphy3, Russian letters only; knows names), `lemma.simple.SimplemmaLemmatizer` (54 languages incl. Ukrainian, output casefolded), `lemma.profiles.profile_for(lang)` picks the backend and returns one cached `fold1-{code}` profile per language, `FOLD_V1` for unsupported languages. Not re-exported from `shingles.lemma`, which `normalize` imports. The lemmatizer id (backend + dictionary version) is part of the profile tag |
 | `stats` | done | `NgramCounter` (1..n-grams over token forms per document, TF + DF, never across `breaks` or `mask` ranges, gensim-style pruning above `max_terms`, `merge` for shards, TSV `save` / `load` with profile tag), `token_breaks` (sentence spans -> token indexes), `score` (NPMI or signed LLR, weakest binary split). Ranking and selection stay with consumers |
 | `fingerprint` | done | `exact(text, profile)` / `exact_forms(forms, tag)`: `exact:{tag}:{xxh3-128 hex}` over the forms joined by single spaces. `shingle_hashes(forms, k)`: xxh3-64 per run of k forms (all forms for shorter texts). `winnow(tokens, k, window)` -> `Shingle(hash, first, last, start, end)` (robust winnowing), `seen_mask(shingles, seen)` -> token ranges shared with a consumer-held hash set. `minhash(hashes, num_perm, seed)` (numpy, splitmix64 finalizer of `h ^ s_i`), `similarity`, `MinHashLSH(profile, k, bands, rows, seed)` with `.tag`, `.signature(text)`, `.keys(signature)` -> `lsh:{tag}:{band}:{hex}`. All byte layouts pinned in `tests/test_fingerprint.py` |
+| `duplicates` | done | In-memory compositions of the fingerprint primitives over a list of texts, each compared with the ones before it: `overlaps(texts, profile, k, window)` -> `Overlap(index, start, end, text)` (winnow + seen_mask), `near_duplicates(texts, lsh, threshold)` -> `NearDuplicate(index, similar_to, similarity)` (MinHash + LSH). The CLI `overlap` and `neardup` commands only format their output |
 | `chunk` | done | `chunk_text(text, lang, target_chars, max_chars, overlap_chars, splitter)` -> `Chunk(text, index, start, end)`: port of ftm-vectorize's chunker (same names and defaults, drop-in), packs paragraphs, splits oversized ones on sentences, then words, then hard slices, overlaps by about one sentence; `text` is NFKC + squashed whitespace. `tests/reference/ftm_vectorize_chunking.py` is the frozen original, `tests/test_chunk.py` checks parity |
 | `cli` | done | typer app `shingles` (`tag`, `tokenize`, `sentences`, `chunk`, `match`, `fingerprint`, `overlap`, `neardup`, `count`, `merge`, `score`) on text from stdin or anystore uris, JSON lines out, `--lines` for one text per line. `--lemma` needs the `[lemma]` extra, which `cli.py` imports optionally. Docs in `docs/cli.md` |
 
 ## Persisted behaviour
 
-juditha stores `FOLD_V1` output (`automaton.txt` patterns, the index's `tokens` field), so any change to `FOLD_V1` or `PhraseMatcher` output requires rebuilding juditha stores; call it out in the changelog. `tests/reference/juditha_v1.py` is a frozen copy of the juditha 4.8.1 tokenizer and matcher. `tests/test_tokenize.py` and `tests/test_match.py` compare against it (hypothesis, plus a sweep over every codepoint) for all text except the characters `FOLD_V1` handles differently on purpose: combining marks (kept inside words), word characters whose normalization contains whitespace (removed from forms) and characters only the `regex` package's newer Unicode tables assign. Those get their own tests. Never edit the reference to make a test pass.
+juditha stores `FOLD_V1` output (`automaton.txt` patterns, the index's `tokens` field), so any change to `FOLD_V1` or `PhraseMatcher` output requires rebuilding juditha stores; call it out in the changelog. `tests/reference/juditha_v1.py` is a frozen copy of the juditha 4.8.1 tokenizer and matcher. `tests/test_tokenize.py` and `tests/test_match.py` compare against it (hypothesis, plus a sweep over every codepoint) for all text except the characters `FOLD_V1` handles differently on purpose: combining marks (kept inside words), typographic apostrophes and hyphens (word characters, folded to `'` and `-`), word characters whose normalization contains whitespace (removed from forms) and characters only the `regex` package's newer Unicode tables assign. Those get their own tests. Never edit the reference to make a test pass.
 
 `Profile.tag` makes such changes visible: it hashes a profile's settings and its output on `CANARY`, so it changes when a rigour, regex or Unicode update changes tokenization, and stays put when an update changes nothing. `tests/test_tag.py` pins `FOLD_V1.tag`: when it fails after a dependency bump, tokenization changed. Update the pinned value deliberately and note in the changelog that juditha stores need a rebuild.
 
 Consumers persist fingerprints: `exact` keys as cache and dedup keys, winnowing hashes and LSH keys in their indexes. `tests/test_fingerprint.py` pins every byte layout (shingle hashes, MinHash functions, band keys): never change them, add a new fingerprint kind instead.
 
 `chunk_text` must keep producing ftm-vectorize's chunks, except for single `\r\n` line breaks, which ftm-vectorize wrongly treated as paragraph breaks. Never edit `tests/reference/ftm_vectorize_chunking.py` to make a test pass.
+
+## Releases
+
+Commit messages follow Conventional Commits; the commitizen `commit-msg` hook checks them, and `CHANGELOG.md` is generated from them by `make release`. A change that makes stored data stale (tags, fingerprints, juditha stores) carries a `BREAKING CHANGE:` footer saying what to rebuild, which is how it gets into the changelog.
 
 ## Testing
 

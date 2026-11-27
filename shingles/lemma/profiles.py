@@ -14,9 +14,10 @@ _SIMPLEMMA_CODES = {"sr": "hbs", "hr": "hbs", "bs": "hbs", "sh": "hbs", "no": "n
 
 
 def profile_for(lang: str | None) -> Profile:
-    """[FOLD_V1][shingles.tokenize.FOLD_V1] with lemmas for `lang`, taken after
-    casefolding and before transliteration. Russian uses pymorphy3, the other
-    54 simplemma languages simplemma; any other language gets `FOLD_V1`.
+    """[FOLD_V1][shingles.tokenize.FOLD_V1] with lemmas for `lang`, taken from
+    the word in its original case, before casefolding and transliteration.
+    Russian uses pymorphy3, the other 54 simplemma languages simplemma; any
+    other language gets `FOLD_V1`.
 
     Lemmas collapse inflections ("налоговой проверки" and "налоговую проверку"
     both give `nalogovy proverka`) and line up inflected names with nominative

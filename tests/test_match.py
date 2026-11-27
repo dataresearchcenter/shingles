@@ -1,3 +1,4 @@
+import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from reference import juditha_v1
@@ -59,6 +60,13 @@ def test_match_empty():
     assert _find(["Berlin"], "") == []
     assert _find(["Berlin"], "...") == []
     assert _find([], "Berlin") == []
+
+
+def test_match_invalid_patterns():
+    # a name without tokens gives an empty pattern
+    for pattern in ("", _pattern("!!!"), " berlin", "berlin ", "new  york"):
+        with pytest.raises(ValueError):
+            PhraseMatcher(["berlin", pattern])
 
 
 WORDS = ["berlin", "Hamburg", "Müller", "GmbH", "Владимир", "Путин", "o'neil", "x"]

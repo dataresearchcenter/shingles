@@ -96,9 +96,9 @@ def test_lemma_profile_tags():
     """Pinned, one per backend. A different value means the profile now produces
     other forms, e.g. after a pymorphy3, simplemma or dictionary update: phrase
     tables and caches keyed by the old tag are stale. Update it deliberately."""
-    assert RU.tag == "fold1-ru.5628e92c.93fc5e80"
-    assert profile_for("en").tag == "fold1-en.2ab6e0eb.6d852a1b"
-    assert profile_for("uk").tag == "fold1-uk.9230175e.41a6143f"
+    assert RU.tag == "fold1-ru.101e51b6.10950231"
+    assert profile_for("en").tag == "fold1-en.befabc67.5e06eb9b"
+    assert profile_for("uk").tag == "fold1-uk.f874522d.ade758a9"
     tags = {profile_for(lang).tag for lang in ("ru", "en", "de", "uk", "fr")}
     assert len(tags) == 5 and FOLD_V1.tag not in tags
 

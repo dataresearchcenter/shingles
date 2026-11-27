@@ -1,3 +1,6 @@
+from itertools import chain
+from typing import Iterable
+
 _SAMPLES = (
     "Müller-Lüdenscheidt O'Brien Jean-Pierre Straße STRASSE ﬁnance ǅemal İstanbul",
     "Владимир Путин Їжак ґанок Ёлка ёж ΣΊΣΥΦΟΣ Ελληνική ὁ ᾄδων ͺ",
@@ -7,19 +10,43 @@ _SAMPLES = (
     "हिन्दी বাংলা தமிழ் ไทยแลนด์ မြန်မာ",
     "１２３ＡＢＣ ² ½ ⑴ Ⅻ ℡ № 3.14 1,000",
     "co­operation a‍b a‌b x‐y o’neil 'quoted' -dash-",
+    "‘quoted’ non‑breaking צ’יפס ‘שלום’ ก‐ข",
     "a b a　b a\tb Café ñ ́x",
     "👍🏽 ❤️ #hash @user under_score",
 )
 
 
-def _codepoints(step: int = 31) -> str:
-    # a sample of all of planes 0 to 3 in and around words, so that Unicode
-    # table updates (new letters, marks, case mappings) show up
-    chars = (chr(cp) for cp in range(0, 0x40000, step) if not 0xD800 <= cp <= 0xDFFF)
+# blocks of the alphabets rigour transliterates letter by letter (Latin, Greek,
+# Cyrillic, Armenian, Georgian); Hangul is romanized by rule
+_ALPHABETS = (
+    range(0x0000, 0x0590),  # Basic Latin to Armenian
+    range(0x10A0, 0x1100),  # Georgian
+    range(0x1C80, 0x1CC0),  # Cyrillic Extended-C, Georgian Extended
+    range(0x1D00, 0x2000),  # Phonetic Extensions to Greek Extended
+    range(0x2C60, 0x2C80),  # Latin Extended-C
+    range(0x2D00, 0x2D30),  # Georgian Supplement
+    range(0xA640, 0xA6A0),  # Cyrillic Extended-B
+    range(0xA720, 0xA800),  # Latin Extended-D
+)
+
+
+def _words(codepoints: Iterable[int]) -> str:
+    """Each character inside a word and on its own."""
+    chars = (chr(cp) for cp in codepoints if not 0xD800 <= cp <= 0xDFFF)
     return " ".join(f"a{c}b {c}" for c in chars)
 
 
-CANARY = "\n".join(_SAMPLES) + "\n" + _codepoints()
+CANARY = "\n".join(
+    (
+        *_SAMPLES,
+        # a sample of all of planes 0 to 3, so that Unicode table updates (new
+        # letters, marks, case mappings) show up
+        _words(range(0, 0x40000, 31)),
+        # every letter of those alphabets, so that a changed romanization of a
+        # single one shows up
+        _words(chain(*_ALPHABETS)),
+    )
+)
 """Text exercising every moving part of a tokenizer profile: its pattern, its
 normalization and transliteration, and the Unicode tables behind them. Profile
 tags hash the profile's output on it. Changing it changes every tag."""

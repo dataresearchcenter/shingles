@@ -26,7 +26,7 @@ echo "Владимира Путина" | shingles tokenize --forms --lang ru --l
 # vladimir putin
 
 shingles tag --lang ru --lemma
-# fold1-ru.5628e92c.93fc5e80
+# fold1-ru.101e51b6.10950231
 ```
 
 `--forms` writes only the forms, one line per text. `tag` shows the profile tag that fingerprints and n-gram counts carry.
@@ -62,11 +62,11 @@ shingles match -p names.txt -i report.txt
 
 ```bash
 printf 'Müller, Straße!\nMULLER strasse\n' | shingles fingerprint --lines
-# exact:fold1.d29730e4.11206f62:45bcb42df5c92267b2d9f5f6c1c02c20
-# exact:fold1.d29730e4.11206f62:45bcb42df5c92267b2d9f5f6c1c02c20
+# exact:fold1.29ba554e.e7e62b80:45bcb42df5c92267b2d9f5f6c1c02c20
+# exact:fold1.29ba554e.e7e62b80:45bcb42df5c92267b2d9f5f6c1c02c20
 
 shingles fingerprint --sentences --lang de -i report.txt
-# {"start":0,"end":33,"fingerprint":"exact:fold1.d29730e4.11206f62:..."}
+# {"start":0,"end":33,"fingerprint":"exact:fold1.29ba554e.e7e62b80:..."}
 ```
 
 One fingerprint per text, or with `--sentences` one record per sentence.

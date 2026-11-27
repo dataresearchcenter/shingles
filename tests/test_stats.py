@@ -156,3 +156,20 @@ def test_save_load(tmp_path):
     assert (loaded.n, loaded.tag, loaded.threshold) == (3, FOLD_V1.tag, 2)
     lines = path.read_text().splitlines()
     assert lines[0].startswith("# ") and lines[1] == "die\t2\t1"
+
+
+def test_save_load_encoding(tmp_path):
+    counter = NgramCounter()
+    counter.update(["東京", "都"])
+    path = tmp_path / "counts.tsv"
+    counter.save(path)
+    assert "東京 都\t1\t1\n".encode() in path.read_bytes()
+    assert NgramCounter.load(path).tf == counter.tf
+
+
+def test_load_invalid(tmp_path):
+    path = tmp_path / "counts.tsv"
+    for content in ("", "a b\t1\t1\n", "# {broken\n"):
+        path.write_text(content)
+        with pytest.raises(ValueError):
+            NgramCounter.load(path)

@@ -5,8 +5,7 @@ install:
 	poetry run python -c "import nltk; nltk.download('punkt_tab', quiet=True)"
 
 lint:
-	poetry run flake8 shingles --count --select=E9,F63,F7,F82 --show-source --statistics
-	poetry run flake8 shingles --count --exit-zero --max-complexity=10 --max-line-length=127 --statistics
+	poetry run flake8 shingles --count --show-source --statistics
 
 pre-commit:
 	poetry run pre-commit install
@@ -19,7 +18,10 @@ test:
 	poetry run pytest -v --capture=sys --cov=shingles --cov-report=lcov
 
 build:
-	poetry run build
+	poetry build
+
+release:
+	poetry run cz bump
 
 clean:
 	rm -fr build/

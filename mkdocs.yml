@@ -13,6 +13,7 @@ nav:
     - shingles.lemma: reference/lemma.md
     - shingles.stats: reference/stats.md
     - shingles.fingerprint: reference/fingerprint.md
+    - shingles.duplicates: reference/duplicates.md
     - shingles.chunk: reference/chunk.md
     - shingles.normalize: reference/normalize.md
     - shingles.types: reference/types.md

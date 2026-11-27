@@ -1,4 +1,4 @@
-from functools import cached_property, lru_cache
+from functools import cached_property
 from importlib.metadata import version
 
 import pymorphy3
@@ -12,7 +12,7 @@ _RUSSIAN_WORD = regex.compile(r"[а-яёА-ЯЁ]+(?:-[а-яёА-ЯЁ]+)*")
 class RussianLemmatizer:
     """Russian lemmas from pymorphy3, most probable parse, no context. It knows
     names ("путина" -> "путин"), unlike simplemma. Words not written in Russian
-    letters pass through unchanged.
+    letters pass through unchanged. Not cached: profiles memoize token forms.
 
     Example:
         ```python
@@ -21,9 +21,6 @@ class RussianLemmatizer:
         lemmatize("Путина")  # "путин"
         ```
     """
-
-    def __init__(self, cache_size: int = 2**18) -> None:
-        self._lemma = lru_cache(maxsize=cache_size)(self._lemmatize)
 
     @cached_property
     def id(self) -> str:
@@ -34,9 +31,6 @@ class RussianLemmatizer:
         return pymorphy3.MorphAnalyzer(lang="ru")
 
     def __call__(self, form: str) -> str:
-        return self._lemma(form)
-
-    def _lemmatize(self, form: str) -> str:
         if not _RUSSIAN_WORD.fullmatch(form):
             return form
         lemma: str = self._morph.parse(form)[0].normal_form

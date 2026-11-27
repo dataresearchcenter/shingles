@@ -7,13 +7,14 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 from reference import juditha_v1
 
-from shingles.normalize import icu_normalize
+from shingles.normalize import ICU_FOLD
 from shingles.tokenize import FOLD_V1, tokenize, tokenize_forms
 
 CHARS = [chr(cp) for cp in range(sys.maxunicode + 1) if not 0xD800 <= cp <= 0xDFFF]
 MARK = regex.compile(r"\p{M}")
 RE_WORD = re.compile(r"\w")
 REGEX_WORD = regex.compile(r"[\p{L}\p{N}_]")
+TYPOGRAPHIC = "\u2018\u2019\u2010\u2011"
 
 
 def _tuples(tokens):
@@ -24,7 +25,7 @@ def _expands(c):
     """A word character that normalizes to text with whitespace."""
     if not REGEX_WORD.match(c):
         return False
-    form = icu_normalize(c)
+    form = ICU_FOLD(c)
     return form != "".join(form.split())
 
 
@@ -36,7 +37,7 @@ def _skewed(c):
 @cache
 def _changed(c):
     """Characters FOLD_V1 deliberately handles unlike juditha 4.8.1."""
-    return bool(MARK.match(c)) or _skewed(c) or _expands(c)
+    return bool(MARK.match(c)) or _skewed(c) or _expands(c) or c in TYPOGRAPHIC
 
 
 def test_tokenize_basic():
@@ -66,6 +67,24 @@ def test_tokenize_strip_and_drop():
     ]
 
 
+def test_tokenize_typographic_punctuation():
+    # curly apostrophes and Unicode hyphens are the ASCII ones, in any script
+    for typographic, plain in (
+        ("O\u2019Brien L\u2018Or\u00e9al", "O'Brien L'Or\u00e9al"),
+        ("Jean\u2010Pierre Saint\u2011Denis", "Jean-Pierre Saint-Denis"),
+        ("\u2018quoted\u2019 Joneses\u2019 \u2010 x", "'quoted' Joneses' - x"),
+        ("\u043c\u2019\u044f\u0441\u0430", "\u043c'\u044f\u0441\u0430"),
+        ("\u05e6\u2019\u05d9\u05e4\u05e1", "\u05e6'\u05d9\u05e4\u05e1"),
+    ):
+        assert tokenize_forms(typographic) == tokenize_forms(plain)
+    assert _tuples(tokenize("a \u2018O\u2019Brien\u2019.")) == [
+        ("a", "a", 0, 1),
+        ("o'brien", "\u2018O\u2019Brien\u2019", 2, 11),
+    ]
+    # dashes between words still separate them
+    assert tokenize_forms("2010\u20132020 a\u2014b") == ("2010", "2020", "a", "b")
+
+
 def test_tokenize_combining_marks():
     for text in ("हिन्दी भाषा", "মুহাম্মদ ইউনূস", "مُحَمَّد بن سلمان"):
         assert [t.original for t in tokenize(text)] == text.split()
@@ -82,7 +101,7 @@ def test_tokenize_combining_marks():
 def test_tokenize_no_whitespace_in_forms():
     (token,) = tokenize("محمد ﷺ")[1:]
     assert (token.original, token.start, token.end) == ("ﷺ", 5, 6)
-    assert token.form == "".join(icu_normalize("ﷺ").split())
+    assert token.form == "".join(ICU_FOLD("ﷺ").split())
     assert tokenize("ﹰ") == []  # isolated fathatan normalizes to a space
 
 

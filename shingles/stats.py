@@ -3,7 +3,7 @@ import math
 from bisect import bisect_left
 from collections import Counter
 from dataclasses import dataclass
-from typing import Callable, Iterable, Iterator, Literal, Self, Sequence
+from typing import Iterable, Iterator, Literal, Self, Sequence
 
 from anystore.io import smart_open, smart_stream
 from anystore.types import Uri
@@ -37,8 +37,8 @@ class NgramCounter:
     One `update` call counts one document. N-grams of 1 to `n` tokens never
     cross a break or a masked token. Above `max_terms` distinct n-grams the
     rarest are pruned, like gensim `Phrases` does: every n-gram counted at most
-    `threshold` times is dropped and the threshold rises. Counts above the
-    threshold stay exact.
+    `threshold` times is dropped and the threshold rises. From then on counts
+    are lower bounds: a dropped n-gram that occurs again starts from zero.
 
     Args:
         n: Longest n-gram, in tokens.
@@ -120,8 +120,8 @@ class NgramCounter:
         self._prune()
 
     def save(self, uri: Uri) -> None:
-        """Write the counts as TSV (`forms`, `tf`, `df`), most frequent first,
-        after a `#` header line with the counter's settings and totals."""
+        """Write the counts as UTF-8 TSV (`forms`, `tf`, `df`), most frequent
+        first, after a `#` header line with the counter's settings and totals."""
         header = {
             "n": self.n,
             "max_terms": self.max_terms,
@@ -130,16 +130,25 @@ class NgramCounter:
             "threshold": self.threshold,
             "totals": self.totals,
         }
-        with smart_open(uri, "w") as fh:
-            fh.write(f"# {json.dumps(header)}\n")
+        # bytes: text mode would use the locale's encoding
+        with smart_open(uri, "wb") as fh:
+            fh.write(f"# {json.dumps(header)}\n".encode())
             for gram, count in self.tf.most_common():
-                fh.write(f"{' '.join(gram)}\t{count}\t{self.df[gram]}\n")
+                fh.write(f"{' '.join(gram)}\t{count}\t{self.df[gram]}\n".encode())
 
     @classmethod
     def load(cls, uri: Uri) -> Self:
-        """Read counts written by [save][shingles.stats.NgramCounter.save]."""
-        lines = smart_stream(uri, mode="r")
-        header = json.loads(next(lines)[2:])
+        """Read counts written by [save][shingles.stats.NgramCounter.save].
+
+        Raises:
+            ValueError: `uri` doesn't hold such counts.
+        """
+        raw: Iterator[bytes] = smart_stream(uri)
+        lines = (line.decode() for line in raw)
+        head = next(lines, "")
+        if not head.startswith("# {"):
+            raise ValueError(f"Not n-gram counts: {uri}")
+        header = json.loads(head[2:])
         counter = cls(header["n"], header["max_terms"], header["tag"])
         counter.docs = header["docs"]
         counter.threshold = header["threshold"]
@@ -205,9 +214,7 @@ def score(
         top = heapq.nlargest(1000, phrases, key=lambda p: p.score)
         ```
     """
-    measures: dict[str, Callable[[int, int, int, int], float]]
-    measures = {"npmi": _npmi, "llr": _llr}
-    fn = measures[measure]
+    fn = {"npmi": _npmi, "llr": _llr}[measure]
     tf, tokens = counter.tf, counter.totals[1]
     for gram, count in tf.items():
         if len(gram) < 2 or count < min_count:

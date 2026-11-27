@@ -61,15 +61,19 @@ class Profile:
         return f"{self.name}.{_hash8(config)}.{_hash8(output)}"
 
 
+# apostrophes and hyphens include the typographic U+2018, U+2019, U+2010, U+2011
+_WORD = r"\p{L}\p{N}_'\u2018\u2019\u2010\u2011-"
+
 FOLD_V1 = Profile(
     name="fold1",
-    pattern=regex.compile(r"[\p{L}\p{N}_'-][\p{L}\p{N}\p{M}_'-]*"),
+    pattern=regex.compile(rf"[{_WORD}][{_WORD}\p{{M}}]*"),
     normalizer=ICU_FOLD,
     strip="'-",
 )
-"""Words of letters, digits, `_`, `'` and `-`, with combining marks kept inside
-them (Devanagari vowel signs, Arabic harakat, decomposed accents), each folded
-with [ICU_FOLD][shingles.normalize.ICU_FOLD]; whitespace that normalization
+"""Words of letters, digits, `_`, apostrophes and hyphens (typographic ones
+count as `'` and `-`), with combining marks kept inside them (Devanagari vowel
+signs, Arabic harakat, decomposed accents), each folded with
+[ICU_FOLD][shingles.normalize.ICU_FOLD]; whitespace that normalization
 introduces is removed and `'` / `-` are stripped from both ends. Tokens with an
 empty form are dropped. juditha stores persist its output: changing it requires
 rebuilding them."""
@@ -114,9 +118,8 @@ def _form(original: str, profile: Profile) -> str:
     return form.strip(profile.strip)
 
 
-@lru_cache(maxsize=100_000)
 def tokenize_forms(text: str, profile: Profile = FOLD_V1) -> tuple[str, ...]:
-    """Normalized forms of the tokens in `text`, cached.
+    """Normalized forms of the tokens in `text`.
 
     Use this when offsets aren't needed, e.g. for building patterns.
 

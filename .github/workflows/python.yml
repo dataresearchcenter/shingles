@@ -6,6 +6,7 @@ name: Python
 on:
   push:
     branches: ["main"]
+    tags: ["v*"]
   pull_request:
     branches: ["main", "develop"]
 
@@ -33,6 +34,7 @@ jobs:
       - name: set PY
         run: echo "PY=$(python -VV | sha256sum | cut -d' ' -f1)" >> $GITHUB_ENV
       - name: Set up poetry cache
+        id: cache
         uses: actions/cache@v6
         with:
           path: .venv
@@ -52,8 +54,8 @@ jobs:
           # dependabot orders lock markers differently, poetry-check catches a stale lock
           SKIP: poetry-lock
         run: poetry run pre-commit run --all-files
-      - name: Lint with flake8
-        run: make lint
+      - name: Typecheck with mypy
+        run: make typecheck
       - name: Test with pytest
         run: make test
       - name: Test building
@@ -74,3 +76,21 @@ jobs:
         with:
           parallel-finished: true
           carryforward: "run-3.11,run-3.12,run-3.13,run-3.14"
+
+  publish:
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # PyPI trusted publishing
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Build
+        run: pipx run build
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1

@@ -41,9 +41,13 @@ class PhraseMatcher:
     Patterns and tokens must come from the same tokenizer profile.
 
     Args:
-        patterns: Phrases as token forms joined by single spaces, e.g. the
-            output of `" ".join(tokenize_forms(name))`. Consumed once, so a
-            generator avoids holding a second copy of large pattern lists.
+        patterns: Phrases as token forms joined by single spaces, e.g. from
+            [phrase_patterns][shingles.match.phrase_patterns]. Consumed once,
+            so a generator avoids holding a second copy of large pattern lists.
+
+    Raises:
+        ValueError: A pattern is empty or has a leading, trailing or double
+            space.
 
     Example:
         ```python
@@ -55,9 +59,8 @@ class PhraseMatcher:
     """
 
     def __init__(self, patterns: Iterable[str]) -> None:
-        wrapped = (f" {p.replace(' ', SEP)} " for p in patterns)
         self._ac = ahocorasick_rs.AhoCorasick(
-            wrapped,
+            (_wrap(p) for p in patterns),
             matchkind=ahocorasick_rs.MATCHKIND_LEFTMOST_LONGEST,
             store_patterns=False,
         )
@@ -82,20 +85,17 @@ class PhraseMatcher:
             pos += len(token.form) + len(SEP)
         stream = " " + SEP.join(t.form for t in tokens) + " "
         for pattern, start, end in self._ac.find_matches_as_indexes(stream):
-            # matches include the wrapping spaces of their pattern
-            first = _token_at(starts, tokens, start + 1)
-            last = _token_at(starts, tokens, end - 2)
-            if first < 0 or last < 0:
-                continue
+            # a match is whole tokens between the wrapping spaces of its pattern
+            first = bisect_right(starts, start + 1) - 1
+            last = bisect_right(starts, end - 2) - 1
             yield Match(pattern, first, last, tokens[first].start, tokens[last].end)
 
 
-def _token_at(starts: list[int], tokens: Sequence[Token], pos: int) -> int:
-    """Index of the token covering stream position `pos`, -1 in a gap."""
-    i = bisect_right(starts, pos) - 1
-    if i < 0 or pos >= starts[i] + len(tokens[i].form):
-        return -1
-    return i
+def _wrap(pattern: str) -> str:
+    # an empty form would match the gap between any two tokens
+    if "" in pattern.split(" "):
+        raise ValueError(f"Invalid pattern: {pattern!r}")
+    return f" {pattern.replace(' ', SEP)} "
 
 
 def phrase_patterns(phrases: Iterable[str], profile: Profile = FOLD_V1) -> list[str]:

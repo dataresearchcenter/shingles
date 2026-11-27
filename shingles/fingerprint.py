@@ -309,18 +309,9 @@ class MinHashLSH:
 
 @cache
 def _seeds(num_perm: int, seed: int) -> Signature:
-    seeds = []
-    state = seed & _M64
-    for _ in range(num_perm):
-        state = (state + 0x9E3779B97F4A7C15) & _M64
-        seeds.append(_mix_int(state))
-    return np.array(seeds, dtype=np.uint64)
-
-
-def _mix_int(z: int) -> int:
-    z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & _M64
-    z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & _M64
-    return z ^ (z >> 31)
+    # the first `num_perm` outputs of splitmix64 seeded with `seed`
+    steps = np.arange(1, num_perm + 1, dtype=np.uint64)
+    return _mix(np.uint64(seed & _M64) + steps * np.uint64(0x9E3779B97F4A7C15))
 
 
 def _mix(z: Signature) -> Signature:

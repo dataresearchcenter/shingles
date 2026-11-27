@@ -218,3 +218,19 @@ def test_cli_neardup():
     rows = _rows(_invoke("neardup", "--threshold", "0.5", input=_MAILS))
     assert [(r["line"], r["similar_to"]) for r in rows] == [(1, 0), (4, 3)]
     assert rows[1]["similarity"] == 1.0
+
+
+def test_cli_errors(tmp_path, monkeypatch):
+    missing = str(tmp_path / "missing.txt")
+    for args, input in (
+        (("tokenize", "-i", missing), None),
+        (("score",), ""),
+        (("chunk", "--target-chars", "0"), "text"),
+    ):
+        monkeypatch.setattr(cli.settings, "debug", False)
+        res = runner.invoke(app, list(args), input=input)
+        assert res.exit_code == 1
+        assert res.output.startswith("Error: ") and "Traceback" not in res.output
+        monkeypatch.setattr(cli.settings, "debug", True)
+        res = runner.invoke(app, list(args), input=input)
+        assert isinstance(res.exception, (OSError, ValueError))
