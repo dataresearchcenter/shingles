@@ -1,10 +1,11 @@
 import heapq
+import io
 from collections import defaultdict
 from typing import Annotated, Any, Iterable, Iterator, Literal
 
 import typer
 from anystore.cli import ErrorHandler
-from anystore.io import Writer, logged_items, smart_open, smart_stream
+from anystore.io import Writer, logged_items, smart_open
 from anystore.logging import configure_logging, get_logger
 from anystore.settings import Settings
 from rich import print
@@ -102,13 +103,17 @@ def cli_sentences(
     by_paragraph: Annotated[
         bool, typer.Option("--paragraphs", help="Paragraphs instead of sentences")
     ] = False,
+    squash: Annotated[
+        bool,
+        typer.Option(help="Squash whitespace runs in `text` to one space"),
+    ] = False,
 ) -> None:
     """Sentences as JSON lines (`start`, `end`, `text`)."""
     with ErrorHandler():
         _write_rows(
             o,
             (
-                _row(n, start=start, end=end, text=text[start:end])
+                _row(n, start=start, end=end, text=_text(text[start:end], squash))
                 for n, text in _texts(i, lines)
                 for start, end in (
                     paragraphs(text) if by_paragraph else sentences(text, lang)
@@ -346,12 +351,15 @@ def _profile(lang: str | None, lemma: bool) -> Profile:
 
 def _texts(uri: str, lines: bool) -> Iterator[tuple[int | None, str]]:
     """The input as one text, or each line as a text with its line number."""
-    if not lines:
-        with smart_open(uri, "r") as fh:
-            yield None, fh.read()
-        return
-    for n, line in enumerate(smart_stream(uri, mode="r")):
-        yield n, line.rstrip("\r\n")
+    with smart_open(uri, "rb") as fh:
+        # utf-8 whatever the locale; newline="" splits lines on "\r", "\n" and
+        # "\r\n" but keeps them, so offsets index the input
+        text = io.TextIOWrapper(fh, encoding="utf-8-sig", errors="replace", newline="")
+        if not lines:
+            yield None, text.read()
+            return
+        for n, line in enumerate(text):
+            yield n, line.rstrip("\r\n")
 
 
 def _overlaps(
@@ -383,6 +391,10 @@ def _near_duplicates(
             if score >= threshold:
                 yield {"line": n, "similar_to": m, "similarity": score}
         signatures[n] = signature
+
+
+def _text(text: str, squash: bool) -> str:
+    return " ".join(text.split()) if squash else text
 
 
 def _row(line: int | None, **data: Any) -> dict[str, Any]:

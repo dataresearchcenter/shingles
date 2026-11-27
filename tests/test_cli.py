@@ -51,6 +51,43 @@ def test_cli_sentences():
     assert all(text[r["start"] : r["end"]] == r["text"] for r in rows)
     rows = _rows(_invoke("sentences", "--paragraphs", input=text))
     assert [r["text"] for r in rows] == ["Erster Satz. Zweiter Satz.", "Absatz."]
+    text = "Ein hart\r\numbrochener  Satz. Noch\neiner."
+    raw = _rows(_invoke("sentences", input=text))
+    assert [r["text"] for r in raw] == [
+        "Ein hart\r\numbrochener  Satz.",
+        "Noch\neiner.",
+    ]
+    assert all(text[r["start"] : r["end"]] == r["text"] for r in raw)
+    rows = _rows(_invoke("sentences", "--squash", input=text))
+    assert [r["text"] for r in rows] == ["Ein hart umbrochener Satz.", "Noch einer."]
+    assert [(r["start"], r["end"]) for r in rows] == [(0, 28), (29, 40)]
+    # only whitespace: zero-width non-joiner and space stay
+    text = "Ein\u200cWort,\u00a0\u200bzwei\n Wörter."
+    rows = _rows(_invoke("sentences", "--squash", input=text))
+    assert [r["text"] for r in rows] == ["Ein\u200cWort, \u200bzwei Wörter."]
+
+
+def test_cli_input(tmp_path):
+    path = tmp_path / "text.txt"
+    text = "Ein hart\r\numbrochener  Satz. Noch\reiner."
+    path.write_bytes(text.encode())
+    rows = _rows(_invoke("sentences", "-i", str(path)))
+    assert [(r["start"], r["end"]) for r in rows] == [(0, 28), (29, 40)]
+    assert all(text[r["start"] : r["end"]] == r["text"] for r in rows)
+    lines = b"A.\rB.\r\nC.\n"
+    path.write_bytes(lines)
+    for args, input in ((("-i", str(path)), None), ((), lines)):
+        rows = _rows(_invoke("sentences", "--lines", *args, input=input))
+        assert [(r["line"], r["text"], r["end"]) for r in rows] == [
+            (0, "A.", 2),
+            (1, "B.", 2),
+            (2, "C.", 2),
+        ]
+    # a byte order mark is not part of the text
+    rows = _rows(_invoke("sentences", input=b"\xef\xbb\xbfHello world.\n"))
+    assert rows == [{"start": 0, "end": 12, "text": "Hello world."}]
+    rows = _rows(_invoke("sentences", "--lines", input=b"good\nM\xfcller here\n"))
+    assert [r["text"] for r in rows] == ["good", "M\ufffdller here"]
 
 
 def test_cli_match(tmp_path):
@@ -72,6 +109,8 @@ def test_cli_match(tmp_path):
             "text": "EUROPEAN COUNCIL",
         },
     ]
+    phrases.write_bytes(b"European Parliament\reuropean council\r")
+    assert _rows(_invoke("match", "-p", str(phrases), input=text)) == rows
     rows = _rows(_invoke("match", "-p", str(phrases), "--lines", input=f"x\n{text}\n"))
     assert [r["line"] for r in rows] == [1, 1]
 

@@ -2,6 +2,8 @@
 
 `shingles` runs every primitive on text from stdin or any [anystore](https://darc.li/docs/anystore) uri (`-i`, local paths, `s3://`, `http://`, ...) and writes to stdout or a uri (`-o`). Records are JSON lines, offsets are `[start, end)` codepoints into the input text.
 
+Input is read as UTF-8 regardless of the locale: a leading byte order mark is skipped and not counted in offsets, invalid bytes become `U+FFFD`, and line breaks are kept as they are.
+
 ```bash
 shingles --help
 shingles <command> --help
@@ -9,7 +11,7 @@ shingles <command> --help
 
 ## Options shared by most commands
 
-`--lines` treats each input line as a text of its own: offsets are relative to the line and every record gets a `line` number (from 0). Without it the whole input is one text.
+`--lines` treats each input line (ending in `\n`, `\r\n` or `\r`) as a text of its own: offsets are relative to the line and every record gets a `line` number (from 0). Without it the whole input is one text.
 
 `--lang` is an ISO 639-1 or 639-3 code. It selects the punkt model for sentence splitting and, together with `--lemma`, the lemmatizer (needs `shingles[lemma]`). Without `--lemma` tokens use `FOLD_V1`.
 
@@ -36,7 +38,7 @@ shingles sentences -i report.txt --lang de
 # {"start":0,"end":33,"text":"..."}
 ```
 
-`--paragraphs` gives blank-line separated paragraphs instead. `text` is the raw span, line breaks included.
+`--paragraphs` gives blank-line separated paragraphs instead. `text` is the raw span, line breaks included; `--squash` turns every run of whitespace into a single space and leaves all other characters alone, so that `jq -r .text` writes one sentence per line. `start` and `end` index the input either way.
 
 ## Chunks
 
@@ -107,6 +109,12 @@ The same, counted in parallel shards and merged:
 ```bash
 ls shards/*.txt | xargs -P 4 -I{} shingles count -i {} --lines -o {}.tsv
 shingles merge shards/*.tsv | shingles score --min-count 20 --limit 100
+```
+
+Sentences that repeat within a document, one per line:
+
+```bash
+shingles sentences -i report.txt --lang de --squash | jq -r .text | sort | uniq -cd | sort -rn | head
 ```
 
 Most frequent forms of a document:
