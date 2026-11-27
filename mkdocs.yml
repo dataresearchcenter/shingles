@@ -4,6 +4,7 @@ repo_url: https://github.com/dataresearchcenter/shingles
 nav:
   - Intro: index.md
   - quickstart.md
+  - guide.md
   - cli.md
   - Reference:
     - shingles.tokenize: reference/tokenize.md

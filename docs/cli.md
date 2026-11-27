@@ -36,7 +36,7 @@ shingles sentences -i report.txt --lang de
 # {"start":0,"end":33,"text":"..."}
 ```
 
-`--paragraphs` gives blank-line separated paragraphs instead.
+`--paragraphs` gives blank-line separated paragraphs instead. `text` is the raw span, line breaks included.
 
 ## Chunks
 
@@ -91,3 +91,40 @@ shingles score -i counts.tsv --measure npmi --min-count 20 --limit 1000
 ```
 
 `count` counts 1 to `-n` token n-grams, one document per text, never across sentences (`--no-sentences` turns that off) or phrases from `--mask`, and writes the TSV of [NgramCounter.save][shingles.stats.NgramCounter.save]. `merge` adds up counts of the same profile, e.g. of shards counted in parallel. `score` writes the collocation scores, best first.
+
+## Chaining
+
+Every command reads stdin and writes stdout by default, so they chain with pipes and with standard tools such as `jq`, `sort` and `xargs`.
+
+Collocations of a corpus, one document per line:
+
+```bash
+shingles count -i corpus.txt --lines --lang de --lemma | shingles score --min-count 20 --limit 100
+```
+
+The same, counted in parallel shards and merged:
+
+```bash
+ls shards/*.txt | xargs -P 4 -I{} shingles count -i {} --lines -o {}.tsv
+shingles merge shards/*.tsv | shingles score --min-count 20 --limit 100
+```
+
+Most frequent forms of a document:
+
+```bash
+shingles tokenize --forms -i report.txt | tr ' ' '\n' | sort | uniq -c | sort -rn | head
+```
+
+Lines without duplicates, keeping the first of each fingerprint:
+
+```bash
+shingles fingerprint --lines -i lines.txt | paste - lines.txt | awk -F'\t' '!seen[$1]++' | cut -f2-
+```
+
+Chunks of several documents, one per line (chunk text has no line breaks), then the chunks that repeat across them, nearly or in part:
+
+```bash
+for f in reports/*.txt; do shingles chunk -i "$f" --lang de | jq -r .text; done > chunks.txt
+shingles neardup -i chunks.txt
+shingles overlap -i chunks.txt
+```

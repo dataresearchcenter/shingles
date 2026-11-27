@@ -254,11 +254,13 @@ class MinHashLSH:
         signatures = []
         for i, text in enumerate(texts):
             signature = lsh.signature(text)
+            candidates: set[int] = set()
             for key in lsh.keys(signature):
-                for j in buckets[key]:
-                    if similarity(signatures[j], signature) >= 0.8:
-                        print(i, "is a near-duplicate of", j)
+                candidates.update(buckets[key])
                 buckets[key].append(i)
+            for j in sorted(candidates):
+                if similarity(signatures[j], signature) >= 0.8:
+                    print(i, "is a near-duplicate of", j)
             signatures.append(signature)
         ```
     """
