@@ -57,6 +57,9 @@ jobs:
       - name: Typecheck with mypy
         run: make typecheck
       - name: Test with pytest
+        env:
+          # typer styles its errors on GitHub Actions; tests compare plain text
+          TERM: dumb
         run: make test
       - name: Test building
         run: poetry build
