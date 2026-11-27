@@ -61,9 +61,9 @@ Consumers, in integration order: juditha (its offset-preserving tokenizer and Ah
 | `segment` | done | `paragraphs`, `sentences` (never cross paragraphs), `SentenceSplitter` protocol, `PunktSplitter` (nltk punkt per language, ISO 639-1/-3 codes, English fallback). Not exported from `shingles/__init__` so `import shingles` stays free of nltk |
 | `lemma` | done | `Lemmatizer` protocol in `lemma/main.py` (`id` + `__call__`), plugged into `Normalizer` between rigour normalization and `maybe_ascii`. `[lemma]` extra: `lemma.russian.RussianLemmatizer` (pymorphy3, Russian letters only, own LRU cache; knows names), `lemma.simple.SimplemmaLemmatizer` (54 languages incl. Ukrainian, output casefolded), `lemma.profiles.profile_for(lang)` picks the backend and returns one cached `fold1-{code}` profile per language, `FOLD_V1` for unsupported languages. Not re-exported from `shingles.lemma`, which `normalize` imports. The lemmatizer id (backend + dictionary version) is part of the profile tag |
 | `stats` | done | `NgramCounter` (1..n-grams over token forms per document, TF + DF, never across `breaks` or `mask` ranges, gensim-style pruning above `max_terms`, `merge` for shards, TSV `save` / `load` with profile tag), `token_breaks` (sentence spans -> token indexes), `score` (NPMI or signed LLR, weakest binary split). Ranking and selection stay with consumers |
-| `fingerprint` | exact done | `exact(text, profile)` / `exact_forms(forms, tag)`: `exact:{tag}:{xxh3-128 hex}` over the forms joined by single spaces (byte layout pinned in `tests/test_fingerprint.py`). Planned: MinHash / LSH, winnowing |
-| `chunk` | planned | Sentence-aware chunking to a budget, chunk ids from fingerprints |
-| `cli` | done | typer app `shingles` (`tag`, `tokenize`, `sentences`, `match`, `fingerprint`, `count`, `merge`, `score`) on text from stdin or anystore uris, JSON lines out, `--lines` for one text per line. `--lemma` needs the `[lemma]` extra, which `cli.py` imports optionally. Docs in `docs/cli.md` |
+| `fingerprint` | done | `exact(text, profile)` / `exact_forms(forms, tag)`: `exact:{tag}:{xxh3-128 hex}` over the forms joined by single spaces. `shingle_hashes(forms, k)`: xxh3-64 per run of k forms (all forms for shorter texts). `winnow(tokens, k, window)` -> `Shingle(hash, first, last, start, end)` (robust winnowing), `seen_mask(shingles, seen)` -> token ranges shared with a consumer-held hash set. `minhash(hashes, num_perm, seed)` (numpy, splitmix64 finalizer of `h ^ s_i`), `similarity`, `MinHashLSH(profile, k, bands, rows, seed)` with `.tag`, `.signature(text)`, `.keys(signature)` -> `lsh:{tag}:{band}:{hex}`. All byte layouts pinned in `tests/test_fingerprint.py` |
+| `chunk` | done | `chunk_text(text, lang, target_chars, max_chars, overlap_chars, splitter)` -> `Chunk(text, index, start, end)`: port of ftm-vectorize's chunker (same names and defaults, drop-in), packs paragraphs, splits oversized ones on sentences, then words, then hard slices, overlaps by about one sentence; `text` is NFKC + squashed whitespace. `tests/reference/ftm_vectorize_chunking.py` is the frozen original, `tests/test_chunk.py` checks parity |
+| `cli` | done | typer app `shingles` (`tag`, `tokenize`, `sentences`, `chunk`, `match`, `fingerprint`, `overlap`, `neardup`, `count`, `merge`, `score`) on text from stdin or anystore uris, JSON lines out, `--lines` for one text per line. `--lemma` needs the `[lemma]` extra, which `cli.py` imports optionally. Docs in `docs/cli.md` |
 
 ## Persisted behaviour
 
@@ -71,7 +71,9 @@ juditha stores `FOLD_V1` output (`automaton.txt` patterns, the index's `tokens` 
 
 `Profile.tag` makes such changes visible: it hashes a profile's settings and its output on `CANARY`, so it changes when a rigour, regex or Unicode update changes tokenization, and stays put when an update changes nothing. `tests/test_tag.py` pins `FOLD_V1.tag`: when it fails after a dependency bump, tokenization changed. Update the pinned value deliberately and note in the changelog that juditha stores need a rebuild.
 
-Consumers persist `exact` fingerprints as cache and dedup keys. `tests/test_fingerprint.py` pins their byte layout: never change it, add a new fingerprint kind instead.
+Consumers persist fingerprints: `exact` keys as cache and dedup keys, winnowing hashes and LSH keys in their indexes. `tests/test_fingerprint.py` pins every byte layout (shingle hashes, MinHash functions, band keys): never change them, add a new fingerprint kind instead.
+
+`chunk_text` must keep producing ftm-vectorize's chunks, except for single `\r\n` line breaks, which ftm-vectorize wrongly treated as paragraph breaks. Never edit `tests/reference/ftm_vectorize_chunking.py` to make a test pass.
 
 ## Testing
 

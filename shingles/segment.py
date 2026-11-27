@@ -11,8 +11,10 @@ from shingles.types import Span
 
 log = get_logger(__name__)
 
-# two or more line breaks with only spaces or tabs between them
-_PARAGRAPH_SEP = re.compile(r"(?:\r\n|\r|\n)(?:[ \t]*(?:\r\n|\r|\n))+")
+# two or more line breaks with only spaces or tabs between them; "\r\n" is one
+# break, not "\r" followed by "\n"
+_LINE_BREAK = r"(?:\r\n|\r(?!\n)|\n)"
+_PARAGRAPH_SEP = re.compile(rf"{_LINE_BREAK}(?:[ \t]*{_LINE_BREAK})+")
 
 # ISO 639-1 -> nltk punkt model (the languages shipped with punkt_tab)
 _PUNKT_LANGUAGES = {

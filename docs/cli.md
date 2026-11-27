@@ -38,6 +38,15 @@ shingles sentences -i report.txt --lang de
 
 `--paragraphs` gives blank-line separated paragraphs instead.
 
+## Chunks
+
+```bash
+shingles chunk -i report.txt --lang de --target-chars 1500 --max-chars 3000 --overlap-chars 100
+# {"index":0,"start":0,"end":1482,"text":"..."}
+```
+
+Chunks cut on paragraph and sentence boundaries, as [chunk_text][shingles.chunk.chunk_text]. `text` is NFKC normalized with whitespace squashed, `start` and `end` index the input.
+
 ## Phrases
 
 ```bash
@@ -59,6 +68,18 @@ shingles fingerprint --sentences --lang de -i report.txt
 ```
 
 One fingerprint per text, or with `--sentences` one record per sentence.
+
+## Shared passages and near-duplicates
+
+```bash
+shingles overlap -i mails.txt
+# {"line":1,"start":16,"end":83,"text":"team, the quarterly budget report is attached and needs approval by"}
+
+shingles neardup -i mails.txt --threshold 0.8
+# {"line":1,"similar_to":0,"similarity":0.9296875}
+```
+
+Both read one text per line and compare each line with the lines before it. `overlap` reports the passages a line shares with earlier ones (winnowing, `-k` tokens per shingle, `--window` shingles per window), such as quoted replies. `neardup` reports earlier lines whose estimated Jaccard similarity reaches `--threshold` (MinHash with `--bands` x `--rows` values, LSH bands as candidates). It keeps every signature in memory, about 1 KB per line with the defaults.
 
 ## N-gram statistics
 

@@ -1,4 +1,5 @@
 import heapq
+from collections import defaultdict
 from typing import Annotated, Any, Iterable, Iterator, Literal
 
 import typer
@@ -9,7 +10,15 @@ from anystore.settings import Settings
 from rich import print
 
 from shingles import __version__
-from shingles.fingerprint import exact
+from shingles.chunk import chunk_text
+from shingles.fingerprint import (
+    MinHashLSH,
+    Signature,
+    exact,
+    seen_mask,
+    similarity,
+    winnow,
+)
 from shingles.match import PhraseMatcher, phrase_patterns
 from shingles.segment import paragraphs, sentences
 from shingles.stats import NgramCounter, score, token_breaks
@@ -108,6 +117,33 @@ def cli_sentences(
         )
 
 
+@cli.command("chunk")
+def cli_chunk(
+    i: In = "-",
+    o: Out = "-",
+    lang: Lang = None,
+    lines: Lines = False,
+    target_chars: Annotated[
+        int, typer.Option(help="Size to pack paragraphs and sentences up to")
+    ] = 1500,
+    max_chars: Annotated[int, typer.Option(help="Largest paragraph kept whole")] = 3000,
+    overlap_chars: Annotated[
+        int, typer.Option(help="Approximate overlap of consecutive chunks")
+    ] = 100,
+) -> None:
+    """Chunks on paragraph and sentence boundaries as JSON lines (`index`,
+    `start`, `end`, `text`), `text` with whitespace squashed."""
+    with ErrorHandler():
+        _write_rows(
+            o,
+            (
+                _row(n, index=c.index, start=c.start, end=c.end, text=c.text)
+                for n, text in _texts(i, lines)
+                for c in chunk_text(text, lang, target_chars, max_chars, overlap_chars)
+            ),
+        )
+
+
 @cli.command("match")
 def cli_match(
     phrases: Annotated[
@@ -172,6 +208,45 @@ def cli_fingerprint(
                 for start, end in sentences(text, lang)
             ),
         )
+
+
+@cli.command("overlap")
+def cli_overlap(
+    i: In = "-",
+    o: Out = "-",
+    lang: Lang = None,
+    lemma: Lemma = False,
+    k: Annotated[int, typer.Option("-k", help="Shingle length in tokens")] = 5,
+    window: Annotated[int, typer.Option(help="Shingles per window")] = 5,
+) -> None:
+    """Passages each input line shares with earlier lines (winnowing), as JSON
+    lines (`line`, `start`, `end`, `text`). One text per line."""
+    with ErrorHandler():
+        profile = _profile(lang, lemma)
+        texts = (text for _, text in _texts(i, True))
+        _write_rows(o, _overlaps(texts, profile, k, window))
+
+
+@cli.command("neardup")
+def cli_neardup(
+    i: In = "-",
+    o: Out = "-",
+    lang: Lang = None,
+    lemma: Lemma = False,
+    k: Annotated[int, typer.Option("-k", help="Shingle length in tokens")] = 5,
+    bands: Annotated[int, typer.Option(help="LSH bands")] = 16,
+    rows: Annotated[int, typer.Option(help="MinHash values per band")] = 8,
+    threshold: Annotated[
+        float, typer.Option(help="Least estimated Jaccard similarity")
+    ] = 0.8,
+) -> None:
+    """Near-duplicates of earlier input lines (MinHash + LSH), as JSON lines
+    (`line`, `similar_to`, `similarity`). One text per line; signatures stay in
+    memory (1 KB per line by default)."""
+    with ErrorHandler():
+        lsh = MinHashLSH(_profile(lang, lemma), k, bands, rows)
+        texts = (text for _, text in _texts(i, True))
+        _write_rows(o, _near_duplicates(texts, lsh, threshold))
 
 
 @cli.command("count")
@@ -277,6 +352,37 @@ def _texts(uri: str, lines: bool) -> Iterator[tuple[int | None, str]]:
         return
     for n, line in enumerate(smart_stream(uri, mode="r")):
         yield n, line.rstrip("\r\n")
+
+
+def _overlaps(
+    texts: Iterable[str], profile: Profile, k: int, window: int
+) -> Iterator[dict[str, Any]]:
+    seen: set[int] = set()
+    for n, text in enumerate(texts):
+        tokens = tokenize(text, profile)
+        shingles = winnow(tokens, k, window)
+        for first, last in seen_mask(shingles, seen):
+            start, end = tokens[first].start, tokens[last].end
+            yield {"line": n, "start": start, "end": end, "text": text[start:end]}
+        seen.update(s.hash for s in shingles)
+
+
+def _near_duplicates(
+    texts: Iterable[str], lsh: MinHashLSH, threshold: float
+) -> Iterator[dict[str, Any]]:
+    buckets: defaultdict[str, list[int]] = defaultdict(list)
+    signatures: dict[int, Signature] = {}
+    for n, text in enumerate(texts):
+        signature = lsh.signature(text)
+        candidates: set[int] = set()
+        for key in lsh.keys(signature):
+            candidates.update(buckets[key])
+            buckets[key].append(n)
+        for m in sorted(candidates):
+            score = similarity(signatures[m], signature)
+            if score >= threshold:
+                yield {"line": n, "similar_to": m, "similarity": score}
+        signatures[n] = signature
 
 
 def _row(line: int | None, **data: Any) -> dict[str, Any]:

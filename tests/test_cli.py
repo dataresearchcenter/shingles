@@ -142,3 +142,40 @@ def test_cli_lemma_profiles():
     assert out == "vladimir putin\n"
     # languages without a lemmatizer fall back to FOLD_V1
     assert _invoke("tag", "--lang", "ja", "--lemma").strip() == FOLD_V1.tag
+
+
+def test_cli_chunk():
+    text = "\n\n".join(f"Paragraph {i} talks about topic {i}." for i in range(6))
+    rows = _rows(_invoke("chunk", "--target-chars", "70", input=text))
+    assert [r["index"] for r in rows] == list(range(len(rows))) and len(rows) > 1
+    assert rows[0] == {
+        "index": 0,
+        "start": 0,
+        "end": 66,
+        "text": text[:66].replace("\n\n", " "),
+    }
+    assert rows[1]["start"] < rows[0]["end"]
+    rows = _rows(_invoke("chunk", "--lines", input="One.\nTwo.\n"))
+    assert [(r["line"], r["text"]) for r in rows] == [(0, "One."), (1, "Two.")]
+
+
+_MAILS = """Hello team, the quarterly budget report is attached and needs approval by Friday.
+Thanks! > Hello team, the quarterly budget report is attached and needs approval by Friday.
+Something entirely different about a shipping company registered in Cyprus.
+The quick brown fox jumps over the lazy dog near the river bank today and tomorrow.
+The quick brown fox jumps over the lazy dog near the river bank today, and tomorrow!
+"""
+
+
+def test_cli_overlap():
+    rows = _rows(_invoke("overlap", input=_MAILS))
+    assert [r["line"] for r in rows] == [1, 4]
+    line = _MAILS.splitlines()[1]
+    assert line[rows[0]["start"] : rows[0]["end"]] == rows[0]["text"]
+    assert "quarterly budget report" in rows[0]["text"]
+
+
+def test_cli_neardup():
+    rows = _rows(_invoke("neardup", "--threshold", "0.5", input=_MAILS))
+    assert [(r["line"], r["similar_to"]) for r in rows] == [(1, 0), (4, 3)]
+    assert rows[1]["similarity"] == 1.0

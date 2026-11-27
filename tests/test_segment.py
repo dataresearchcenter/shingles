@@ -20,6 +20,10 @@ def test_paragraphs():
     ]
     assert list(paragraphs("")) == []
     assert list(paragraphs(" \n\n \n")) == []
+    # Windows and old Mac line endings
+    text = "One\r\nline.\r\n\r\nTwo.\r\rThree."
+    assert _texts(text, paragraphs(text)) == ["One\r\nline.", "Two.", "Three."]
+    assert _texts(text, sentences(text)) == ["One\r\nline.", "Two.", "Three."]
 
 
 def test_sentences_english():
