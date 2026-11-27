@@ -1,6 +1,6 @@
 import pytest
 
-from shingles.match import PhraseMatcher
+from shingles.match import PhraseMatcher, phrase_mask
 from shingles.tokenize import FOLD_V1, tokenize, tokenize_forms
 
 pytest.importorskip("pymorphy3")
@@ -72,6 +72,18 @@ def test_simplemma_languages():
         SimplemmaLemmatizer("xx")
 
 
+def test_lemmatizers_see_original_case():
+    # lowercased, simplemma reads these German nouns as verbs
+    assert tokenize_forms("Verkehr an dieser Stelle", profile_for("de")) == (
+        "verkehr",
+        "an",
+        "dieser",
+        "stelle",
+    )
+    assert tokenize_forms("the US", profile_for("en")) == ("the", "us")
+    assert tokenize_forms("ПУТИНА", RU) == ("putin",)
+
+
 def test_match_inflected():
     pattern = " ".join(tokenize_forms("налоговая проверка", RU))
     text = "По итогам налоговой проверки компании"
@@ -83,8 +95,16 @@ def test_lemma_profile_tags():
     """Pinned, one per backend. A different value means the profile now produces
     other forms, e.g. after a pymorphy3, simplemma or dictionary update: phrase
     tables and caches keyed by the old tag are stale. Update it deliberately."""
-    assert RU.tag == "fold1-ru.5628e92c.b528e99c"
-    assert profile_for("en").tag == "fold1-en.2ab6e0eb.2a15c9e8"
-    assert profile_for("uk").tag == "fold1-uk.9230175e.9ceb34a9"
+    assert RU.tag == "fold1-ru.5628e92c.93fc5e80"
+    assert profile_for("en").tag == "fold1-en.2ab6e0eb.6d852a1b"
+    assert profile_for("uk").tag == "fold1-uk.9230175e.41a6143f"
     tags = {profile_for(lang).tag for lang in ("ru", "en", "de", "uk", "fr")}
     assert len(tags) == 5 and FOLD_V1.tag not in tags
+
+
+def test_phrase_mask_inflected():
+    text = "Письмо от Анны Карениной получено"
+    names = ["Анна Каренина"]
+    assert phrase_mask(tokenize(text, RU), names, RU) == [(2, 3)]
+    # without lemmas the nominative doesn't find the genitive
+    assert phrase_mask(tokenize(text), names) == []

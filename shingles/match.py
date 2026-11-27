@@ -4,6 +4,7 @@ from typing import Iterable, Iterator, Sequence
 
 import ahocorasick_rs
 
+from shingles.tokenize import FOLD_V1, Profile, tokenize_forms
 from shingles.types import Token
 
 SEP = "  "
@@ -95,3 +96,34 @@ def _token_at(starts: list[int], tokens: Sequence[Token], pos: int) -> int:
     if i < 0 or pos >= starts[i] + len(tokens[i].form):
         return -1
     return i
+
+
+def phrase_mask(
+    tokens: Sequence[Token], phrases: Iterable[str], profile: Profile = FOLD_V1
+) -> list[tuple[int, int]]:
+    """Token ranges where any of `phrases` occurs, to leave out of counting,
+    translating or vectorizing, e.g. the names a document mentions (ftm-analyze
+    `peopleMentioned`) or known entities. Phrases are tokenized with `profile`,
+    which must be the profile `tokens` come from: under a lemma profile the
+    nominative "Анна Каренина" also finds "Анны Карениной".
+
+    Args:
+        tokens: Tokens of one text.
+        phrases: Phrases as written, in any form.
+        profile: Tokenizer profile of `tokens`.
+
+    Returns:
+        Inclusive `(first, last)` token indexes, in text order, as `mask` for
+        [NgramCounter.update][shingles.stats.NgramCounter.update].
+
+    Example:
+        ```python
+        tokens = tokenize(text, profile)
+        mask = phrase_mask(tokens, entity.get("peopleMentioned"), profile)
+        counter.update([t.form for t in tokens], breaks, mask)
+        ```
+    """
+    patterns = sorted({" ".join(tokenize_forms(p, profile)) for p in phrases} - {""})
+    if not patterns or not tokens:
+        return []
+    return [(m.first, m.last) for m in PhraseMatcher(patterns).find(tokens)]

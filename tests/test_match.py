@@ -2,7 +2,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 from reference import juditha_v1
 
-from shingles.match import Match, PhraseMatcher
+from shingles.match import Match, PhraseMatcher, phrase_mask
 from shingles.tokenize import tokenize, tokenize_forms
 
 
@@ -80,3 +80,17 @@ def test_match_parity(patterns, words, seps):
     expected = juditha_v1.extract(juditha_v1.build_automaton(norm), text)
     matches = PhraseMatcher(norm).find(tokenize(text))
     assert [(m.pattern, m.first, m.last, m.start, m.end) for m in matches] == expected
+
+
+def test_phrase_mask():
+    text = "Angela Merkel und Frau Merkel trafen MERKEL."
+    tokens = tokenize(text)
+    mask = phrase_mask(tokens, ["Angela Merkel", "Merkel", " ", "", "Merkel"])
+    assert mask == [(0, 1), (4, 4), (6, 6)]
+    assert [text[tokens[a].start : tokens[b].end] for a, b in mask] == [
+        "Angela Merkel",
+        "Merkel",
+        "MERKEL",
+    ]
+    assert phrase_mask(tokens, []) == []
+    assert phrase_mask([], ["Merkel"]) == []

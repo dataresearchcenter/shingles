@@ -23,3 +23,16 @@ CANARY = "\n".join(_SAMPLES) + "\n" + _codepoints()
 """Text exercising every moving part of a tokenizer profile: its pattern, its
 normalization and transliteration, and the Unicode tables behind them. Profile
 tags hash the profile's output on it. Changing it changes every tag."""
+
+
+LEMMA_CANARY = "\n".join(
+    (
+        "Verkehr verkehren Stelle stellen Kosten kosten Essen essen Leben leben Reisen",
+        "Ermittlungen Häuser gezahlt Unternehmen the US Will will Bill bills Companies were",
+        "ПУТИНА Владимира налоговой проверки Анны Карениной стали Газпрома",
+        "у Харкові Львова Києва м'яса п'ятниці Зеленського",
+        "Les sociétés étaient sous enquête las empresas fueron investigadas",
+    )
+)
+"""Extra text for profiles with a lemmatizer: words whose lemma depends on case
+or inflection, in the languages the lemma backends cover."""

@@ -2,7 +2,9 @@ from typing import Protocol
 
 
 class Lemmatizer(Protocol):
-    """Maps one normalized word to its lemma, e.g. `путина` -> `путин`."""
+    """Maps one word to its lemma, e.g. `Путина` -> `путин`. The word is
+    NFKC-normalized but keeps its case; the case of the lemma doesn't matter,
+    profiles casefold it."""
 
     @property
     def id(self) -> str:

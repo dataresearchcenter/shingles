@@ -6,7 +6,7 @@ import regex
 
 # pymorphy3 guesses lemmas for words outside its dictionary, which mangles
 # other Cyrillic languages (Ukrainian "київ" -> "киїть"): only Russian letters
-_RUSSIAN_WORD = regex.compile(r"[а-яё]+(?:-[а-яё]+)*")
+_RUSSIAN_WORD = regex.compile(r"[а-яёА-ЯЁ]+(?:-[а-яёА-ЯЁ]+)*")
 
 
 class RussianLemmatizer:
@@ -18,7 +18,7 @@ class RussianLemmatizer:
         ```python
         lemmatize = RussianLemmatizer()
         lemmatize("налоговой")  # "налоговый"
-        lemmatize("путина")  # "путин"
+        lemmatize("Путина")  # "путин"
         ```
     """
 

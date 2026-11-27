@@ -18,7 +18,9 @@ class Normalizer:
         flags: rigour normalization flags.
         ascii: Transliterate the result (Latin, Cyrillic, Greek, Armenian,
             Georgian, Hangul; other scripts pass through).
-        lemmatizer: Applied after normalization, before transliteration.
+        lemmatizer: Applied between normalization and transliteration. It
+            sees the word in its original case (casefolding runs on its
+            output), which tells nouns from verbs ("Verkehr", "verkehren").
     """
 
     flags: Normalize
@@ -26,11 +28,15 @@ class Normalizer:
     lemmatizer: Lemmatizer | None = None
 
     def __call__(self, text: str) -> str:
-        normalized = normalize(text, self.flags)
+        if self.lemmatizer is None:
+            normalized = normalize(text, self.flags)
+        else:
+            cased = normalize(text, self.flags & ~Normalize.CASEFOLD)
+            normalized = (
+                normalize(self.lemmatizer(cased), self.flags) if cased else None
+            )
         if normalized is None:
             return ""
-        if self.lemmatizer is not None:
-            normalized = self.lemmatizer(normalized)
         if self.ascii:
             return maybe_ascii(normalized)
         return normalized
