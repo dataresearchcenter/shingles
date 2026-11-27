@@ -98,6 +98,20 @@ def _token_at(starts: list[int], tokens: Sequence[Token], pos: int) -> int:
     return i
 
 
+def phrase_patterns(phrases: Iterable[str], profile: Profile = FOLD_V1) -> list[str]:
+    """[PhraseMatcher][shingles.match.PhraseMatcher] patterns for phrases as
+    written, tokenized with `profile`.
+
+    Args:
+        phrases: Phrases in any form.
+        profile: Tokenizer profile of the texts to match.
+
+    Returns:
+        Sorted unique patterns, without phrases that have no tokens.
+    """
+    return sorted({" ".join(tokenize_forms(p, profile)) for p in phrases} - {""})
+
+
 def phrase_mask(
     tokens: Sequence[Token], phrases: Iterable[str], profile: Profile = FOLD_V1
 ) -> list[tuple[int, int]]:
@@ -123,7 +137,7 @@ def phrase_mask(
         counter.update([t.form for t in tokens], breaks, mask)
         ```
     """
-    patterns = sorted({" ".join(tokenize_forms(p, profile)) for p in phrases} - {""})
+    patterns = phrase_patterns(phrases, profile)
     if not patterns or not tokens:
         return []
     return [(m.first, m.last) for m in PhraseMatcher(patterns).find(tokens)]

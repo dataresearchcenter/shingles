@@ -4,12 +4,14 @@ repo_url: https://github.com/dataresearchcenter/shingles
 nav:
   - Intro: index.md
   - quickstart.md
+  - cli.md
   - Reference:
     - shingles.tokenize: reference/tokenize.md
     - shingles.match: reference/match.md
     - shingles.segment: reference/segment.md
     - shingles.lemma: reference/lemma.md
     - shingles.stats: reference/stats.md
+    - shingles.fingerprint: reference/fingerprint.md
     - shingles.normalize: reference/normalize.md
     - shingles.types: reference/types.md
     - shingles.canary: reference/canary.md

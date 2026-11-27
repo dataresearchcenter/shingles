@@ -1,5 +1,6 @@
 import pytest
 
+from shingles.fingerprint import exact
 from shingles.match import PhraseMatcher, phrase_mask
 from shingles.tokenize import FOLD_V1, tokenize, tokenize_forms
 
@@ -108,3 +109,10 @@ def test_phrase_mask_inflected():
     assert phrase_mask(tokenize(text, RU), names, RU) == [(2, 3)]
     # without lemmas the nominative doesn't find the genitive
     assert phrase_mask(tokenize(text), names) == []
+
+
+def test_exact_inflected():
+    assert exact("Владимира Путина", RU) == exact("Владимир Путин", RU)
+    assert exact("Владимира Путина") != exact("Владимир Путин")
+    # equal forms under different profiles still give different keys
+    assert exact("2024", RU) != exact("2024")

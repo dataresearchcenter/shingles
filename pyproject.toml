@@ -27,6 +27,9 @@ dependencies = [
 [project.optional-dependencies]
 lemma = ["pymorphy3 (>=2.0.6,<3.0.0)", "simplemma (>=2.0.0,<3.0.0)"]
 
+[project.scripts]
+shingles = "shingles.cli:cli"
+
 [project.urls]
 Homepage = "https://darc.li/docs/shingles"
 Documentation = "https://darc.li/docs/shingles"
