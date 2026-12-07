@@ -30,7 +30,7 @@ make test         # pytest with coverage
 make lint         # flake8
 make typecheck    # mypy --strict shingles
 make pre-commit   # all pre-commit hooks (needs a git repo)
-make release      # cz bump: version, CHANGELOG.md, tag vX.Y.Z (pushing the tag publishes to PyPI)
+make bump         # cz bump: version, CHANGELOG.md, tag vX.Y.Z (pushing the tag publishes to PyPI)
 make documentation  # zensical build + putfs sync to darc.li/docs/shingles
 ```
 
@@ -80,7 +80,7 @@ Consumers persist fingerprints: `exact` keys as cache and dedup keys, winnowing 
 
 ## Releases
 
-Commit messages follow Conventional Commits; the commitizen `commit-msg` hook checks them, and `CHANGELOG.md` is generated from them by `make release`. A change that makes stored data stale (tags, fingerprints, juditha stores) carries a `BREAKING CHANGE:` footer saying what to rebuild, which is how it gets into the changelog.
+Commit messages follow Conventional Commits; the commitizen `commit-msg` hook checks them, and `CHANGELOG.md` is generated from them by `make bump`. A change that makes stored data stale (tags, fingerprints, juditha stores) carries a `BREAKING CHANGE:` footer saying what to rebuild, which is how it gets into the changelog.
 
 ## Testing
 

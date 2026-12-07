@@ -20,7 +20,7 @@ test:
 build:
 	poetry build
 
-release:
+bump:
 	poetry run cz bump
 
 clean:

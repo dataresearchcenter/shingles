@@ -118,3 +118,25 @@ jobs:
           PUTFS_API_KEY: ${{ secrets.PUTFS_API_KEY }}
           PUTFS_API_SECRET: ${{ secrets.PUTFS_API_SECRET }}
         run: pipx run --spec "putfs[client]" putfs sync --delete ./site putfs://static.darc.host/darc.li/docs/shingles
+
+  release:
+    needs: publish
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, 'rc')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # previous release tag for the PR notes range
+          fetch-depth: 0
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # this version's section of the commitizen changelog, prepended to
+          # GitHub's generated notes (merged PRs, contributors, full diff link)
+          notes=$(awk -v h="## $GITHUB_REF_NAME " 'index($0, h) == 1 {f = 1; next} /^## / {f = 0} f' CHANGELOG.md 2>/dev/null || true)
+          prev=$(git describe --tags --abbrev=0 --exclude '*rc*' "$GITHUB_REF_NAME^" 2>/dev/null || true)
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" \
+            --generate-notes ${prev:+--notes-start-tag "$prev"} --notes "$notes"
