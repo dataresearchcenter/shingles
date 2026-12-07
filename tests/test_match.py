@@ -101,6 +101,30 @@ def test_match_builder(monkeypatch):
     assert list(empty.find(tokenize(text))) == []
 
 
+def test_match_builder_errors(monkeypatch):
+    monkeypatch.setattr(match, "_BATCH", 2)
+    monkeypatch.setattr(match, "_MAX_PATTERNS", 3)
+    builder = PhraseMatcherBuilder()
+    builder.add("a")
+    with pytest.raises(ValueError, match="Invalid pattern 1"):
+        builder.add("")
+    builder.add("b")
+    builder.add("c")
+    with pytest.raises(ValueError, match="More than 3 patterns"):
+        builder.add("d")
+    matcher, kept = builder.finish()
+    assert kept.tolist() == [0, 1, 2]
+    with pytest.raises(RuntimeError):
+        builder.add("d")
+    with pytest.raises(RuntimeError):
+        builder.finish()
+
+
+def test_match_surrogates():
+    matcher = PhraseMatcher(["a\ud800 b"])
+    assert matcher.values.tolist().count(0) == 1
+
+
 def test_match_keys():
     # saved matchers hold these keys, never change them
     matcher = PhraseMatcher(["berlin", "new york"])
@@ -119,11 +143,14 @@ def test_match_keys():
 def test_match_save_load(tmp_path, uri, mmap):
     uri = uri or str(tmp_path / "matcher")
     text = "European Parliament and European Council met."
-    matcher = PhraseMatcher(["european parliament", "european council"])
+    matcher = PhraseMatcher(["european parliament", "european council"], "t1")
     matcher.save(uri)
-    loaded = PhraseMatcher.load(uri, mmap=mmap)
+    loaded = PhraseMatcher.load(uri, mmap=mmap, tag="t1")
+    assert loaded.tag == "t1"
     tokens = tokenize(text)
     assert list(loaded.find(tokens)) == list(matcher.find(tokens))
+    with pytest.raises(ValueError, match="tag"):
+        PhraseMatcher.load(uri, tag="t2")
 
 
 WORDS = ["berlin", "Hamburg", "Müller", "GmbH", "Владимир", "Путин", "o'neil", "x"]

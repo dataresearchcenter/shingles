@@ -1,12 +1,12 @@
+import json
 from array import array
 from dataclasses import dataclass
-from io import BytesIO
 from typing import Any, Iterable, Iterator, Self, Sequence
 
 import numpy as np
 import numpy.typing as npt
 import xxhash
-from anystore.io import smart_open
+from anystore.io import smart_open, smart_read, smart_write
 from anystore.logic.uri import UriHandler
 from anystore.types import Uri
 from anystore.util import join_uri, path_from_uri
@@ -21,8 +21,11 @@ _MIX1 = np.uint64(0xBF58476D1CE4E5B9)
 _MIX2 = np.uint64(0x94D049BB133111EB)
 # patterns hashed per numpy pass: bounds build memory besides the trie itself
 _BATCH = 1 << 20
+# pattern indexes are int32
+_MAX_PATTERNS = 1 << 31
 _KEYS = "keys.npy"
 _VALUES = "values.npy"
+_MANIFEST = "matcher.json"
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,14 +59,18 @@ class PhraseMatcher:
     form. Memory is about 12 bytes per trie node, independent of how long the
     forms are.
 
+    Exact up to 64-bit key collisions (about 1 build in 2,000 at 133M nodes).
+
     Args:
         patterns: Phrases as token forms joined by single spaces, e.g. from
             [phrase_patterns][shingles.match.phrase_patterns]. Consumed once,
             so a generator avoids holding a second copy of large pattern lists.
+        tag: Tag of the profile the patterns come from (`Profile.tag`), saved
+            with the matcher.
 
     Raises:
         ValueError: A pattern is empty or has a leading, trailing or double
-            space.
+            space, or there are more than 2^31 patterns.
 
     Example:
         ```python
@@ -76,17 +83,19 @@ class PhraseMatcher:
 
     keys: Keys
     values: npt.NDArray[np.int32]
+    tag: str
 
-    def __init__(self, patterns: Iterable[str]) -> None:
-        builder = PhraseMatcherBuilder()
+    def __init__(self, patterns: Iterable[str], tag: str = "") -> None:
+        builder = PhraseMatcherBuilder(tag)
         for pattern in patterns:
             builder.add(pattern)
         built, _ = builder.finish()
         self.keys = built.keys
         self.values = built.values
+        self.tag = tag
 
     @classmethod
-    def load(cls, uri: Uri, mmap: bool = True) -> Self:
+    def load(cls, uri: Uri, mmap: bool = True, tag: str | None = None) -> Self:
         """Load a matcher written by [save][shingles.match.PhraseMatcher.save].
 
         Args:
@@ -94,16 +103,29 @@ class PhraseMatcher:
             mmap: For a local `uri`, map the arrays read-only instead of
                 reading them, so processes loading the same matcher share its
                 memory.
+            tag: If given, the profile tag the matcher must have been built
+                with.
+
+        Raises:
+            ValueError: The matcher has another tag.
         """
+        manifest = json.loads(smart_read(join_uri(uri, _MANIFEST), "rb"))
+        if tag is not None and manifest["tag"] != tag:
+            raise ValueError(f"Matcher tag {manifest['tag']!r} is not {tag!r}: {uri}")
         matcher = cls.__new__(cls)
         matcher.keys = load_array(join_uri(uri, _KEYS), mmap)
         matcher.values = load_array(join_uri(uri, _VALUES), mmap)
+        matcher.tag = manifest["tag"]
         return matcher
 
     def save(self, uri: Uri) -> None:
-        """Write the matcher's arrays as `.npy` files into directory `uri`."""
+        """Write the matcher into directory `uri`: its arrays as `.npy` files
+        and `matcher.json` with its tag. No process may have a matcher at
+        `uri` loaded: a mapped one crashes when its files are overwritten."""
         save_array(join_uri(uri, _KEYS), self.keys)
         save_array(join_uri(uri, _VALUES), self.values)
+        manifest = {"tag": self.tag}
+        smart_write(join_uri(uri, _MANIFEST), json.dumps(manifest).encode())
 
     def find(self, tokens: Sequence[Token]) -> Iterator[Match]:
         """Find all pattern occurrences in `tokens`.
@@ -150,41 +172,60 @@ class PhraseMatcherBuilder:
     """Builds a [PhraseMatcher][shingles.match.PhraseMatcher] from patterns
     added one at a time, e.g. while another pass over the data runs.
 
+    Args:
+        tag: Tag of the profile the patterns come from (`Profile.tag`).
+
     Example:
         ```python
-        builder = PhraseMatcherBuilder()
+        builder = PhraseMatcherBuilder(profile.tag)
         for name in names:
             builder.add(name)
         matcher, kept = builder.finish()
         ```
     """
 
-    def __init__(self) -> None:
+    def __init__(self, tag: str = "") -> None:
+        self.tag = tag
         self._batch: list[str] = []
         self._nodes: list[Keys] = []
         self._ends: list[Keys] = []
+        self._count = 0
+        self._finished = False
 
     def add(self, pattern: str) -> None:
         """Add a pattern (see [PhraseMatcher][shingles.match.PhraseMatcher]).
         Its index is the number of patterns added before it.
 
         Raises:
-            ValueError: A pattern is empty or has a leading, trailing or
-                double space (checked per batch, so possibly at a later `add`
-                or at `finish`).
+            ValueError: The pattern is empty or has a leading, trailing or
+                double space, or 2^31 patterns were added already.
+            RuntimeError: The builder is finished.
         """
+        if self._finished:
+            raise RuntimeError("The builder is finished")
+        if not pattern or pattern[0] == " " or pattern[-1] == " " or "  " in pattern:
+            raise ValueError(f"Invalid pattern {self._count}: {pattern!r}")
+        if self._count >= _MAX_PATTERNS:
+            raise ValueError(f"More than {_MAX_PATTERNS} patterns")
         self._batch.append(pattern)
+        self._count += 1
         if len(self._batch) >= _BATCH:
             self._flush()
 
     def finish(self) -> tuple[PhraseMatcher, npt.NDArray[np.int32]]:
         """Build the matcher. Equal patterns share one entry, the first one
-        added wins.
+        added wins. The builder can't be used afterwards.
 
         Returns:
             The matcher, and per added pattern the index of the pattern kept
                 for it (its own index, or that of the first equal one).
+
+        Raises:
+            RuntimeError: The builder is finished.
         """
+        if self._finished:
+            raise RuntimeError("The builder is finished")
+        self._finished = True
         self._flush()
         keys = np.concatenate(self._nodes) if self._nodes else _keys([])
         self._nodes = []
@@ -204,6 +245,7 @@ class PhraseMatcherBuilder:
         matcher = PhraseMatcher.__new__(PhraseMatcher)
         matcher.keys = keys
         matcher.values = values
+        matcher.tag = self.tag
         return matcher, first[inverse].astype(np.int32)
 
     def _flush(self) -> None:
@@ -232,8 +274,6 @@ def _trie(patterns: list[str]) -> tuple[Keys, Keys]:
     lengths = array("I")
     for pattern in patterns:
         forms = pattern.split(" ")
-        if "" in forms:
-            raise ValueError(f"Invalid pattern: {pattern!r}")
         flat.extend(map(_hash, forms))
         lengths.append(len(forms))
     forms_ = np.frombuffer(flat, np.uint64)
@@ -261,7 +301,7 @@ def load_array(uri: Uri, mmap: bool = True) -> npt.NDArray[Any]:
         array = np.load(path_from_uri(uri), mmap_mode="r")
     else:
         with smart_open(uri, "rb") as fh:
-            array = np.load(BytesIO(fh.read()))
+            array = np.load(fh)
     return array
 
 
@@ -272,7 +312,7 @@ def save_array(uri: Uri, array: npt.NDArray[Any]) -> None:
 
 
 def _hash(form: str) -> int:
-    return xxhash.xxh3_64_intdigest(form.encode())
+    return xxhash.xxh3_64_intdigest(form.encode("utf-8", "surrogatepass"))
 
 
 def _keys(values: list[int]) -> Keys:
