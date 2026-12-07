@@ -82,7 +82,7 @@ jobs:
 
   publish:
     needs: test
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, 'rc')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -97,3 +97,24 @@ jobs:
         run: pipx run build
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
+
+  docs:
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, 'rc')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Install poetry
+        run: curl -sSL https://install.python-poetry.org | python3 -
+      - name: Install dependencies
+        run: poetry install --with dev
+      - name: Build docs
+        run: poetry run zensical build
+      - name: Push docs
+        env:
+          PUTFS_API_KEY: ${{ secrets.PUTFS_API_KEY }}
+          PUTFS_API_SECRET: ${{ secrets.PUTFS_API_SECRET }}
+        run: pipx run --spec "putfs[client]" putfs sync --delete ./site putfs://static.darc.host/darc.li/docs/shingles
