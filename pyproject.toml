@@ -1,6 +1,6 @@
 [project]
 name = "shingles"
-version = "0.0.1"
+version = "0.1.0"
 description = "Document and corpus scale text primitives with character offsets: tokens, sentences, chunks, fingerprints, n-grams and phrase matching"
 authors = [{ name = "Simon Wörpel", email = "simon.woerpel@pm.me" }]
 license = "AGPL-3.0-or-later"
