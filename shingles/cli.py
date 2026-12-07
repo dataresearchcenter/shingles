@@ -151,13 +151,18 @@ def cli_match(
     lang: Lang = None,
     lemma: Lemma = False,
     lines: Lines = False,
+    gaps: Annotated[
+        bool,
+        typer.Option(help="The text between tokens must match too, minus whitespace"),
+    ] = False,
 ) -> None:
     """Occurrences of phrases as JSON lines (`phrase`, `start`, `end`, `text`),
     `phrase` in token forms."""
     with _errors():
         profile = _profile(lang, lemma)
-        patterns = phrase_patterns((p for _, p in _texts(phrases, True)), profile)
-        matcher = PhraseMatcher(patterns)
+        texts = (p for _, p in _texts(phrases, True))
+        patterns = phrase_patterns(texts, profile, gaps)
+        matcher = PhraseMatcher(patterns, gaps=gaps)
         _write_rows(
             o,
             (
@@ -169,7 +174,7 @@ def cli_match(
                     text=text[m.start : m.end],
                 )
                 for n, text in _texts(i, lines)
-                for m in matcher.find(tokenize(text, profile))
+                for m in matcher.find(tokenize(text, profile), text)
             ),
         )
 

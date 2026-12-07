@@ -3,7 +3,14 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 from reference import juditha_v1
 
-from shingles.match import Match, PhraseMatcher, phrase_mask
+from shingles import match
+from shingles.match import (
+    Match,
+    PhraseMatcher,
+    PhraseMatcherBuilder,
+    phrase_mask,
+    phrase_patterns,
+)
 from shingles.tokenize import tokenize, tokenize_forms
 
 
@@ -67,6 +74,141 @@ def test_match_invalid_patterns():
     for pattern in ("", _pattern("!!!"), " berlin", "berlin ", "new  york"):
         with pytest.raises(ValueError):
             PhraseMatcher(["berlin", pattern])
+
+
+def test_match_duplicate_patterns():
+    (m,) = _find(["Berlin", "Hamburg", "Berlin"], "in Berlin")
+    assert m.pattern == 0
+
+
+def test_match_batches(monkeypatch):
+    monkeypatch.setattr(match, "_BATCH", 2)
+    text = "European Parliament and European Council in Berlin"
+    patterns = ["European Parliament", "Berlin", "European Council", "European"]
+    matches = _find(patterns, text)
+    assert [(m.pattern, text[m.start : m.end]) for m in matches] == [
+        (0, "European Parliament"),
+        (2, "European Council"),
+        (1, "Berlin"),
+    ]
+
+
+def test_match_builder(monkeypatch):
+    monkeypatch.setattr(match, "_BATCH", 2)
+    builder = PhraseMatcherBuilder()
+    for pattern in ["berlin", "new york", "berlin", "hamburg", "new york"]:
+        builder.add(pattern)
+    matcher, kept = builder.finish()
+    assert kept.tolist() == [0, 1, 0, 3, 1]
+    text = "Berlin, New York, Hamburg"
+    assert [m.pattern for m in matcher.find(tokenize(text))] == [0, 1, 3]
+    empty, kept = PhraseMatcherBuilder().finish()
+    assert kept.size == 0
+    assert list(empty.find(tokenize(text))) == []
+
+
+def test_match_builder_errors(monkeypatch):
+    monkeypatch.setattr(match, "_BATCH", 2)
+    monkeypatch.setattr(match, "_MAX_PATTERNS", 3)
+    builder = PhraseMatcherBuilder()
+    builder.add("a")
+    with pytest.raises(ValueError, match="Invalid pattern 1"):
+        builder.add("")
+    builder.add("b")
+    builder.add("c")
+    with pytest.raises(ValueError, match="More than 3 patterns"):
+        builder.add("d")
+    matcher, kept = builder.finish()
+    assert kept.tolist() == [0, 1, 2]
+    with pytest.raises(RuntimeError):
+        builder.add("d")
+    with pytest.raises(RuntimeError):
+        builder.finish()
+
+
+def test_match_surrogates():
+    matcher = PhraseMatcher(["a\ud800 b"])
+    assert matcher.values.tolist().count(0) == 1
+
+
+def test_match_keys():
+    # saved matchers hold these keys, never change them
+    matcher = PhraseMatcher(["berlin", "new york"])
+    assert [int(k) for k in matcher.keys] == [
+        0x3EAC58C6497CDBB4,
+        0x84A17169D85B9016,
+        0xA365A23B31795EEB,
+    ]
+    assert matcher.values.tolist() == [0, -1, 1]
+    matcher = PhraseMatcher(["berlin", "new  york", "new . york"], gaps=True)
+    assert [int(k) for k in matcher.keys] == [
+        0x06FD11CD6E872F60,
+        0x103D6C52E6FC05DD,
+        0x3EAC58C6497CDBB4,
+        0x84A17169D85B9016,
+    ]
+    assert matcher.values.tolist() == [2, 1, 0, -1]
+
+
+def _find_gaps(phrases, text):
+    matcher = PhraseMatcher(phrase_patterns(phrases, gaps=True), gaps=True)
+    return [text[m.start : m.end] for m in matcher.find(tokenize(text), text)]
+
+
+@pytest.mark.parametrize(
+    "phrases,text,found",
+    [
+        (["support@microsoft.com"], "Visit support.microsoft.com", []),
+        (
+            ["support@microsoft.com"],
+            "at support@microsoft.com.",
+            ["support@microsoft.com"],
+        ),
+        (["Jane Doe"], "I met Jane. Doe was there.", []),
+        (["Jane Doe"], "Smith, Jane; Doe, John", []),
+        (["Jane Doe"], "Jane\nDoe", ["Jane\nDoe"]),
+        (["Jane Doe"], "Jane  Doe", ["Jane  Doe"]),
+        # the rejected longer match doesn't hide the shorter one
+        (["Jane Doe", "Jane"], "I met Jane. Doe was there.", ["Jane"]),
+        # typographic apostrophes and hyphens fold, as inside words
+        (["Acme ' Inc"], "Acme ’ Inc", ["Acme ’ Inc"]),
+    ],
+)
+def test_match_gaps(phrases, text, found):
+    assert _find_gaps(phrases, text) == found
+
+
+def test_match_gaps_patterns():
+    assert phrase_patterns(["Jane Doe", "support@microsoft.com", "!!!"], gaps=True) == [
+        "jane  doe",
+        "support @ microsoft . com",
+    ]
+    for pattern in ("", "jane ", "jane  ", " doe", "jane . . doe"):
+        with pytest.raises(ValueError):
+            PhraseMatcher([pattern], gaps=True)
+    with pytest.raises(ValueError, match="text"):
+        list(PhraseMatcher(["jane"], gaps=True).find(tokenize("Jane")))
+
+
+@pytest.mark.parametrize(
+    "uri,mmap",
+    [(None, True), (None, False), ("memory://shingles-test/matcher", True)],
+)
+def test_match_save_load(tmp_path, uri, mmap):
+    uri = uri or str(tmp_path / "matcher")
+    text = "European Parliament and European Council met."
+    matcher = PhraseMatcher(["european parliament", "european council"], "t1")
+    matcher.save(uri)
+    loaded = PhraseMatcher.load(uri, mmap=mmap, tag="t1")
+    assert loaded.tag == "t1"
+    tokens = tokenize(text)
+    assert list(loaded.find(tokens)) == list(matcher.find(tokens))
+    with pytest.raises(ValueError, match="tag"):
+        PhraseMatcher.load(uri, tag="t2")
+    PhraseMatcher(["european  council"], gaps=True).save(uri)
+    loaded = PhraseMatcher.load(uri, mmap=mmap)
+    assert loaded.gaps
+    assert [m.first for m in loaded.find(tokens, text)] == [3]
 
 
 WORDS = ["berlin", "Hamburg", "Müller", "GmbH", "Владимир", "Путин", "o'neil", "x"]

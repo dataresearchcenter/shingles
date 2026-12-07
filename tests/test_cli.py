@@ -113,6 +113,13 @@ def test_cli_match(tmp_path):
     assert _rows(_invoke("match", "-p", str(phrases), input=text)) == rows
     rows = _rows(_invoke("match", "-p", str(phrases), "--lines", input=f"x\n{text}\n"))
     assert [r["line"] for r in rows] == [1, 1]
+    phrases.write_text("Jane Doe\nJane\n")
+    text = "Jane Doe met Jane. Doe"
+    rows = _rows(_invoke("match", "-p", str(phrases), "--gaps", input=text))
+    assert [(r["phrase"], r["text"]) for r in rows] == [
+        ("jane  doe", "Jane Doe"),
+        ("jane", "Jane"),
+    ]
 
 
 def test_cli_fingerprint():
