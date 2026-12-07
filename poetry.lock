@@ -3371,26 +3371,26 @@ tests = ["pytest"]
 
 [[package]]
 name = "putfs"
-version = "0.6.4"
+version = "0.6.5"
 description = "Efficient HTTP blob storage over local filesystem"
 optional = false
 python-versions = "<3.16,>=3.11"
 groups = ["dev"]
 files = [
-    {file = "putfs-0.6.4-py3-none-any.whl", hash = "sha256:0875544a3656872178b94935972ff8b06446e751e751e177d1963de7980eed72"},
-    {file = "putfs-0.6.4.tar.gz", hash = "sha256:8981c5f24b4fbf9fb7a712f2c57e7311efced5dd03a1b1199acbacbbb742b5d1"},
+    {file = "putfs-0.6.5-py3-none-any.whl", hash = "sha256:fad720ab9b88ed00fb6adb1c40adbb1cbe30e9899ee3bc97ae6cc8921d0b6ebe"},
+    {file = "putfs-0.6.5.tar.gz", hash = "sha256:ca08ed70d3a9b3976da0ed4482259b7999b5d8b5d9391911b405a9621e14d9d0"},
 ]
 
 [package.dependencies]
 anyio = ">=4.15.1,<5.0.0"
-anystore = {version = ">=1.5.7,<2.0.0", extras = ["http"], optional = true, markers = "extra == \"client\""}
+anystore = {version = ">=1.5.8,<2.0.0", extras = ["http"], optional = true, markers = "extra == \"client\""}
 granian = ">=2.8.8,<3.0.0"
 starlette = ">=1.10.0,<2.0.0"
 tqdm = {version = ">=4.70.0,<5.0.0", optional = true, markers = "extra == \"client\""}
 uvloop = ">=0.23.0,<0.24.0"
 
 [package.extras]
-client = ["anystore[http] (>=1.5.7,<2.0.0)", "tqdm (>=4.70.0,<5.0.0)"]
+client = ["anystore[http] (>=1.5.8,<2.0.0)", "tqdm (>=4.70.0,<5.0.0)"]
 
 [[package]]
 name = "pyaml"
@@ -5322,4 +5322,4 @@ lemma = ["pymorphy3", "simplemma"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.11,<3.15"
-content-hash = "5835ec30019d487f9f6fca52f8f5da5f2db43a7639076d57db137de7db458fa4"
+content-hash = "d903ebf676fa3f33c3099646e571ee7996b214fddde38d62e2979f30ef7b60ce"
