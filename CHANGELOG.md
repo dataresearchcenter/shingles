@@ -23,3 +23,7 @@
 - add stable version tag to Profile, add Lemmatizer
 - **tokenize**: add stable version tag to Profile
 - **segment**: add paragraph and sentence splitter via nltk punkt
+
+### Fix
+
+- **ci**: run cli tests without typer colors
