@@ -6,7 +6,7 @@ version = "1.0.4"
 description = "Search for multiple substrings at the same time, and quickly too"
 optional = false
 python-versions = ">=3.11"
-groups = ["main"]
+groups = ["dev"]
 files = [
     {file = "ahocorasick_rs-1.0.4-cp311-cp311-macosx_10_12_universal2.macosx_10_12_x86_64.macosx_11_0_arm64.whl", hash = "sha256:ef5236e8a217d6acd63146bd6fa9c65b0d918ec91875f08efd368f14d2a73381"},
     {file = "ahocorasick_rs-1.0.4-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:264c5afcf5db2a65fc62e7223b3b505fe9be42b91e8be7df80ef42a9934f1edb"},
@@ -5322,4 +5322,4 @@ lemma = ["pymorphy3", "simplemma"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.11,<3.15"
-content-hash = "eb8dc652d27bbabd0dec5a3e5da9b00d2c7477f0374c1706eab4ce6b4efbe24f"
+content-hash = "a8d57fc346bbe7664a2ef7bbe98158b2aa28d8e022038fe50a25692c9171555e"

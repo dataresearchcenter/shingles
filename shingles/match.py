@@ -1,18 +1,28 @@
-from bisect import bisect_right
+from array import array
 from dataclasses import dataclass
-from typing import Iterable, Iterator, Sequence
+from io import BytesIO
+from typing import Any, Iterable, Iterator, Self, Sequence
 
-import ahocorasick_rs
+import numpy as np
+import numpy.typing as npt
+import xxhash
+from anystore.io import smart_open
+from anystore.logic.uri import UriHandler
+from anystore.types import Uri
+from anystore.util import join_uri, path_from_uri
 
 from shingles.tokenize import FOLD_V1, Profile, tokenize_forms
 from shingles.types import Token
 
-SEP = "  "
-"""Token separator in the matched stream and inside patterns. Two spaces: a
-pattern is wrapped as `" berlin "`, its trailing space is the first of the pair
-and an adjacent pattern's leading space the second. With one space the first
-match would consume the only boundary, and since leftmost-longest matches don't
-overlap, an adjacent phrase ("Berlin Hamburg") could never match."""
+Keys = npt.NDArray[np.uint64]
+
+_GOLDEN = np.uint64(0x9E3779B97F4A7C15)
+_MIX1 = np.uint64(0xBF58476D1CE4E5B9)
+_MIX2 = np.uint64(0x94D049BB133111EB)
+# patterns hashed per numpy pass: bounds build memory besides the trie itself
+_BATCH = 1 << 20
+_KEYS = "keys.npy"
+_VALUES = "values.npy"
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,10 +45,16 @@ class Match:
 
 
 class PhraseMatcher:
-    """Aho-Corasick matcher for phrases of normalized token forms.
+    """Matcher for phrases of normalized token forms.
 
     Matches are leftmost-longest, non-overlapping and aligned to whole tokens.
     Patterns and tokens must come from the same tokenizer profile.
+
+    The phrases form a token trie, held as two sorted numpy arrays: the 64-bit
+    keys of its nodes and, per node, the index of the pattern ending there (-1
+    for none). A node's key mixes its parent's key with the xxh3-64 of its
+    form. Memory is about 12 bytes per trie node, independent of how long the
+    forms are.
 
     Args:
         patterns: Phrases as token forms joined by single spaces, e.g. from
@@ -58,12 +74,36 @@ class PhraseMatcher:
         ```
     """
 
+    keys: Keys
+    values: npt.NDArray[np.int32]
+
     def __init__(self, patterns: Iterable[str]) -> None:
-        self._ac = ahocorasick_rs.AhoCorasick(
-            (_wrap(p) for p in patterns),
-            matchkind=ahocorasick_rs.MATCHKIND_LEFTMOST_LONGEST,
-            store_patterns=False,
-        )
+        builder = PhraseMatcherBuilder()
+        for pattern in patterns:
+            builder.add(pattern)
+        built, _ = builder.finish()
+        self.keys = built.keys
+        self.values = built.values
+
+    @classmethod
+    def load(cls, uri: Uri, mmap: bool = True) -> Self:
+        """Load a matcher written by [save][shingles.match.PhraseMatcher.save].
+
+        Args:
+            uri: Directory of the saved matcher, local or remote.
+            mmap: For a local `uri`, map the arrays read-only instead of
+                reading them, so processes loading the same matcher share its
+                memory.
+        """
+        matcher = cls.__new__(cls)
+        matcher.keys = load_array(join_uri(uri, _KEYS), mmap)
+        matcher.values = load_array(join_uri(uri, _VALUES), mmap)
+        return matcher
+
+    def save(self, uri: Uri) -> None:
+        """Write the matcher's arrays as `.npy` files into directory `uri`."""
+        save_array(join_uri(uri, _KEYS), self.keys)
+        save_array(join_uri(uri, _VALUES), self.values)
 
     def find(self, tokens: Sequence[Token]) -> Iterator[Match]:
         """Find all pattern occurrences in `tokens`.
@@ -74,28 +114,169 @@ class PhraseMatcher:
         Returns:
             Matches in text order.
         """
-        if not tokens:
+        n = len(tokens)
+        if not n or not self.keys.size:
             return
-        # the stream is " form1  form2  ... formN ", starts[i] is the position
-        # of token i in it
-        starts: list[int] = []
-        pos = 1
-        for token in tokens:
-            starts.append(pos)
-            pos += len(token.form) + len(SEP)
-        stream = " " + SEP.join(t.form for t in tokens) + " "
-        for pattern, start, end in self._ac.find_matches_as_indexes(stream):
-            # a match is whole tokens between the wrapping spaces of its pattern
-            first = bisect_right(starts, start + 1) - 1
-            last = bisect_right(starts, end - 2) - 1
-            yield Match(pattern, first, last, tokens[first].start, tokens[last].end)
+        forms = _keys([_hash(t.form) for t in tokens])
+        last_end = np.full(n, -1, np.int64)
+        last_pattern = np.full(n, -1, np.int64)
+        # walk the trie from every token at once, one token deeper per step
+        starts = np.arange(n)
+        node = np.zeros(n, np.uint64)
+        top = self.keys.size - 1
+        depth = 0
+        while starts.size:
+            node = _node_key(node, forms[starts + depth])
+            i = np.minimum(np.searchsorted(self.keys, node), top)
+            hit = self.keys[i] == node
+            starts, node, i = starts[hit], node[hit], i[hit]
+            pattern = self.values[i]
+            ends = pattern >= 0
+            last_end[starts[ends]] = starts[ends] + depth
+            last_pattern[starts[ends]] = pattern[ends]
+            depth += 1
+            more = starts + depth < n
+            starts, node = starts[more], node[more]
+        free = 0
+        for first in np.flatnonzero(last_end >= 0).tolist():
+            if first >= free:
+                last = int(last_end[first])
+                pattern = int(last_pattern[first])
+                yield Match(pattern, first, last, tokens[first].start, tokens[last].end)
+                free = last + 1
 
 
-def _wrap(pattern: str) -> str:
-    # an empty form would match the gap between any two tokens
-    if "" in pattern.split(" "):
-        raise ValueError(f"Invalid pattern: {pattern!r}")
-    return f" {pattern.replace(' ', SEP)} "
+class PhraseMatcherBuilder:
+    """Builds a [PhraseMatcher][shingles.match.PhraseMatcher] from patterns
+    added one at a time, e.g. while another pass over the data runs.
+
+    Example:
+        ```python
+        builder = PhraseMatcherBuilder()
+        for name in names:
+            builder.add(name)
+        matcher, kept = builder.finish()
+        ```
+    """
+
+    def __init__(self) -> None:
+        self._batch: list[str] = []
+        self._nodes: list[Keys] = []
+        self._ends: list[Keys] = []
+
+    def add(self, pattern: str) -> None:
+        """Add a pattern (see [PhraseMatcher][shingles.match.PhraseMatcher]).
+        Its index is the number of patterns added before it.
+
+        Raises:
+            ValueError: A pattern is empty or has a leading, trailing or
+                double space (checked per batch, so possibly at a later `add`
+                or at `finish`).
+        """
+        self._batch.append(pattern)
+        if len(self._batch) >= _BATCH:
+            self._flush()
+
+    def finish(self) -> tuple[PhraseMatcher, npt.NDArray[np.int32]]:
+        """Build the matcher. Equal patterns share one entry, the first one
+        added wins.
+
+        Returns:
+            The matcher, and per added pattern the index of the pattern kept
+                for it (its own index, or that of the first equal one).
+        """
+        self._flush()
+        keys = np.concatenate(self._nodes) if self._nodes else _keys([])
+        self._nodes = []
+        keys.sort()
+        if keys.size:
+            keys = keys[np.concatenate(([True], keys[1:] != keys[:-1]))]
+        values = np.full(keys.size, -1, np.int32)
+        ends = np.concatenate(self._ends) if self._ends else _keys([])
+        self._ends = []
+        # positions in `ends` are pattern indexes; np.unique sorts stably for
+        # return_index, so `first` is the first of equal patterns
+        end_keys, first, inverse = np.unique(
+            ends, return_index=True, return_inverse=True
+        )
+        del ends
+        values[np.searchsorted(keys, end_keys)] = first
+        matcher = PhraseMatcher.__new__(PhraseMatcher)
+        matcher.keys = keys
+        matcher.values = values
+        return matcher, first[inverse].astype(np.int32)
+
+    def _flush(self) -> None:
+        if self._batch:
+            nodes, ends = _trie(self._batch)
+            self._nodes.append(nodes)
+            self._ends.append(ends)
+            self._batch = []
+
+
+def _node_key(parent: Keys, form: Keys) -> Keys:
+    # the splitmix64 finalizer of `parent * golden + form`; uint64 arithmetic
+    # wraps. Saved matchers hold these keys: never change them
+    z = parent * _GOLDEN + form
+    z ^= z >> np.uint64(30)
+    z *= _MIX1
+    z ^= z >> np.uint64(27)
+    z *= _MIX2
+    z ^= z >> np.uint64(31)
+    return z
+
+
+def _trie(patterns: list[str]) -> tuple[Keys, Keys]:
+    # unique node keys of `patterns` and the key of each pattern's last node
+    flat = array("Q")
+    lengths = array("I")
+    for pattern in patterns:
+        forms = pattern.split(" ")
+        if "" in forms:
+            raise ValueError(f"Invalid pattern: {pattern!r}")
+        flat.extend(map(_hash, forms))
+        lengths.append(len(forms))
+    forms_ = np.frombuffer(flat, np.uint64)
+    sizes = np.frombuffer(lengths, np.uint32).astype(np.int64)
+    offsets = np.cumsum(sizes) - sizes
+    ends = np.zeros(sizes.size, np.uint64)
+    levels: list[Keys] = []
+    active = np.arange(sizes.size)
+    node = np.zeros(sizes.size, np.uint64)
+    depth = 0
+    while active.size:
+        node = _node_key(node, forms_[offsets[active] + depth])
+        levels.append(np.unique(node))
+        done = sizes[active] == depth + 1
+        ends[active[done]] = node[done]
+        active, node = active[~done], node[~done]
+        depth += 1
+    return np.unique(np.concatenate(levels)), ends
+
+
+def load_array(uri: Uri, mmap: bool = True) -> npt.NDArray[Any]:
+    """Read a `.npy` file, mapped read-only if local and `mmap`."""
+    array: npt.NDArray[Any]
+    if mmap and UriHandler(uri).is_local:
+        array = np.load(path_from_uri(uri), mmap_mode="r")
+    else:
+        with smart_open(uri, "rb") as fh:
+            array = np.load(BytesIO(fh.read()))
+    return array
+
+
+def save_array(uri: Uri, array: npt.NDArray[Any]) -> None:
+    """Write `array` as a `.npy` file."""
+    with smart_open(uri, "wb") as fh:
+        np.save(fh, array)
+
+
+def _hash(form: str) -> int:
+    return xxhash.xxh3_64_intdigest(form.encode())
+
+
+def _keys(values: list[int]) -> Keys:
+    return np.array(values, np.uint64)
 
 
 def phrase_patterns(phrases: Iterable[str], profile: Profile = FOLD_V1) -> list[str]:

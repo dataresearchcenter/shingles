@@ -3,7 +3,8 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 from reference import juditha_v1
 
-from shingles.match import Match, PhraseMatcher, phrase_mask
+from shingles import match
+from shingles.match import Match, PhraseMatcher, PhraseMatcherBuilder, phrase_mask
 from shingles.tokenize import tokenize, tokenize_forms
 
 
@@ -67,6 +68,62 @@ def test_match_invalid_patterns():
     for pattern in ("", _pattern("!!!"), " berlin", "berlin ", "new  york"):
         with pytest.raises(ValueError):
             PhraseMatcher(["berlin", pattern])
+
+
+def test_match_duplicate_patterns():
+    (m,) = _find(["Berlin", "Hamburg", "Berlin"], "in Berlin")
+    assert m.pattern == 0
+
+
+def test_match_batches(monkeypatch):
+    monkeypatch.setattr(match, "_BATCH", 2)
+    text = "European Parliament and European Council in Berlin"
+    patterns = ["European Parliament", "Berlin", "European Council", "European"]
+    matches = _find(patterns, text)
+    assert [(m.pattern, text[m.start : m.end]) for m in matches] == [
+        (0, "European Parliament"),
+        (2, "European Council"),
+        (1, "Berlin"),
+    ]
+
+
+def test_match_builder(monkeypatch):
+    monkeypatch.setattr(match, "_BATCH", 2)
+    builder = PhraseMatcherBuilder()
+    for pattern in ["berlin", "new york", "berlin", "hamburg", "new york"]:
+        builder.add(pattern)
+    matcher, kept = builder.finish()
+    assert kept.tolist() == [0, 1, 0, 3, 1]
+    text = "Berlin, New York, Hamburg"
+    assert [m.pattern for m in matcher.find(tokenize(text))] == [0, 1, 3]
+    empty, kept = PhraseMatcherBuilder().finish()
+    assert kept.size == 0
+    assert list(empty.find(tokenize(text))) == []
+
+
+def test_match_keys():
+    # saved matchers hold these keys, never change them
+    matcher = PhraseMatcher(["berlin", "new york"])
+    assert [int(k) for k in matcher.keys] == [
+        0x3EAC58C6497CDBB4,
+        0x84A17169D85B9016,
+        0xA365A23B31795EEB,
+    ]
+    assert matcher.values.tolist() == [0, -1, 1]
+
+
+@pytest.mark.parametrize(
+    "uri,mmap",
+    [(None, True), (None, False), ("memory://shingles-test/matcher", True)],
+)
+def test_match_save_load(tmp_path, uri, mmap):
+    uri = uri or str(tmp_path / "matcher")
+    text = "European Parliament and European Council met."
+    matcher = PhraseMatcher(["european parliament", "european council"])
+    matcher.save(uri)
+    loaded = PhraseMatcher.load(uri, mmap=mmap)
+    tokens = tokenize(text)
+    assert list(loaded.find(tokens)) == list(matcher.find(tokens))
 
 
 WORDS = ["berlin", "Hamburg", "Müller", "GmbH", "Владимир", "Путин", "o'neil", "x"]
