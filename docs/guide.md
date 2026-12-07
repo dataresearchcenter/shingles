@@ -101,4 +101,13 @@ for m in matcher.find(tokenize(text, profile)):
     print(patterns[m.pattern], text[m.start : m.end])  # anna karenin Анны Карениной
 ```
 
+By default the text between matched tokens is ignored, so "Jane Doe" also matches "Jane. Doe" and "support@microsoft.com" matches "support.microsoft.com". With `gaps=True` it must equal the text between the phrase's tokens, ignoring whitespace (typographic apostrophes and hyphens count as `'` and `-`); edges of a match are not checked:
+
+```python
+patterns = phrase_patterns(names, profile, gaps=True)
+matcher = PhraseMatcher(patterns, gaps=True)
+for m in matcher.find(tokenize(text, profile), text):
+    ...
+```
+
 `phrase_mask(tokens, phrases, profile)` does the same for a few phrases that differ per text, and returns a mask.

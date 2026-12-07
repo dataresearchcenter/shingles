@@ -11,7 +11,8 @@ from anystore.logic.uri import UriHandler
 from anystore.types import Uri
 from anystore.util import join_uri, path_from_uri
 
-from shingles.tokenize import FOLD_V1, Profile, tokenize_forms
+from shingles.normalize import _PUNCTUATION
+from shingles.tokenize import FOLD_V1, Profile, tokenize, tokenize_forms
 from shingles.types import Token
 
 Keys = npt.NDArray[np.uint64]
@@ -61,16 +62,21 @@ class PhraseMatcher:
 
     Exact up to 64-bit key collisions (about 1 build in 2,000 at 133M nodes).
 
+    With `gaps`, the text between tokens must match too, minus whitespace;
+    patterns alternate forms and that text ("support @ microsoft . com").
+
     Args:
         patterns: Phrases as token forms joined by single spaces, e.g. from
             [phrase_patterns][shingles.match.phrase_patterns]. Consumed once,
             so a generator avoids holding a second copy of large pattern lists.
         tag: Tag of the profile the patterns come from (`Profile.tag`), saved
             with the matcher.
+        gaps: Match the text between tokens too.
 
     Raises:
         ValueError: A pattern is empty or has a leading, trailing or double
-            space, or there are more than 2^31 patterns.
+            space (with `gaps`: an empty form), or there are more than 2^31
+            patterns.
 
     Example:
         ```python
@@ -84,15 +90,19 @@ class PhraseMatcher:
     keys: Keys
     values: npt.NDArray[np.int32]
     tag: str
+    gaps: bool
 
-    def __init__(self, patterns: Iterable[str], tag: str = "") -> None:
-        builder = PhraseMatcherBuilder(tag)
+    def __init__(
+        self, patterns: Iterable[str], tag: str = "", gaps: bool = False
+    ) -> None:
+        builder = PhraseMatcherBuilder(tag, gaps)
         for pattern in patterns:
             builder.add(pattern)
         built, _ = builder.finish()
         self.keys = built.keys
         self.values = built.values
         self.tag = tag
+        self.gaps = gaps
 
     @classmethod
     def load(cls, uri: Uri, mmap: bool = True, tag: str | None = None) -> Self:
@@ -116,30 +126,46 @@ class PhraseMatcher:
         matcher.keys = load_array(join_uri(uri, _KEYS), mmap)
         matcher.values = load_array(join_uri(uri, _VALUES), mmap)
         matcher.tag = manifest["tag"]
+        matcher.gaps = manifest["gaps"]
         return matcher
 
     def save(self, uri: Uri) -> None:
         """Write the matcher into directory `uri`: its arrays as `.npy` files
-        and `matcher.json` with its tag. No process may have a matcher at
+        and `matcher.json` with its settings. No process may have a matcher at
         `uri` loaded: a mapped one crashes when its files are overwritten."""
         save_array(join_uri(uri, _KEYS), self.keys)
         save_array(join_uri(uri, _VALUES), self.values)
-        manifest = {"tag": self.tag}
+        manifest = {"tag": self.tag, "gaps": self.gaps}
         smart_write(join_uri(uri, _MANIFEST), json.dumps(manifest).encode())
 
-    def find(self, tokens: Sequence[Token]) -> Iterator[Match]:
+    def find(self, tokens: Sequence[Token], text: str | None = None) -> Iterator[Match]:
         """Find all pattern occurrences in `tokens`.
 
         Args:
             tokens: Tokens of one text, in text order.
+            text: The text `tokens` come from, required with `gaps`.
 
         Returns:
             Matches in text order.
+
+        Raises:
+            ValueError: `text` is missing for a matcher with `gaps`.
         """
+        if self.gaps and text is None:
+            raise ValueError("A matcher with gaps needs the text")
         n = len(tokens)
         if not n or not self.keys.size:
             return
         forms = _keys([_hash(t.form) for t in tokens])
+        steps = forms
+        if text is not None and self.gaps:
+            # after the first token of a match, each step also hashes the gap
+            # before its token
+            gaps = [
+                _hash(_gap_key(text[a.end : b.start]))
+                for a, b in zip(tokens, tokens[1:])
+            ]
+            steps = _node_key(_keys([0, *gaps]), forms)
         last_end = np.full(n, -1, np.int64)
         last_pattern = np.full(n, -1, np.int64)
         # walk the trie from every token at once, one token deeper per step
@@ -148,7 +174,7 @@ class PhraseMatcher:
         top = self.keys.size - 1
         depth = 0
         while starts.size:
-            node = _node_key(node, forms[starts + depth])
+            node = _node_key(node, (steps if depth else forms)[starts + depth])
             i = np.minimum(np.searchsorted(self.keys, node), top)
             hit = self.keys[i] == node
             starts, node, i = starts[hit], node[hit], i[hit]
@@ -174,6 +200,7 @@ class PhraseMatcherBuilder:
 
     Args:
         tag: Tag of the profile the patterns come from (`Profile.tag`).
+        gaps: See [PhraseMatcher][shingles.match.PhraseMatcher].
 
     Example:
         ```python
@@ -184,8 +211,9 @@ class PhraseMatcherBuilder:
         ```
     """
 
-    def __init__(self, tag: str = "") -> None:
+    def __init__(self, tag: str = "", gaps: bool = False) -> None:
         self.tag = tag
+        self.gaps = gaps
         self._batch: list[str] = []
         self._nodes: list[Keys] = []
         self._ends: list[Keys] = []
@@ -197,13 +225,20 @@ class PhraseMatcherBuilder:
         Its index is the number of patterns added before it.
 
         Raises:
-            ValueError: The pattern is empty or has a leading, trailing or
-                double space, or 2^31 patterns were added already.
+            ValueError: The pattern is invalid (see
+                [PhraseMatcher][shingles.match.PhraseMatcher]), or 2^31
+                patterns were added already.
             RuntimeError: The builder is finished.
         """
         if self._finished:
             raise RuntimeError("The builder is finished")
-        if not pattern or pattern[0] == " " or pattern[-1] == " " or "  " in pattern:
+        if self.gaps:
+            fields = pattern.split(" ")
+            invalid = not len(fields) % 2 or not all(fields[0::2])
+        else:
+            invalid = not pattern or "  " in pattern
+            invalid = invalid or pattern[0] == " " or pattern[-1] == " "
+        if invalid:
             raise ValueError(f"Invalid pattern {self._count}: {pattern!r}")
         if self._count >= _MAX_PATTERNS:
             raise ValueError(f"More than {_MAX_PATTERNS} patterns")
@@ -246,11 +281,12 @@ class PhraseMatcherBuilder:
         matcher.keys = keys
         matcher.values = values
         matcher.tag = self.tag
+        matcher.gaps = self.gaps
         return matcher, first[inverse].astype(np.int32)
 
     def _flush(self) -> None:
         if self._batch:
-            nodes, ends = _trie(self._batch)
+            nodes, ends = _trie(self._batch, self.gaps)
             self._nodes.append(nodes)
             self._ends.append(ends)
             self._batch = []
@@ -268,15 +304,23 @@ def _node_key(parent: Keys, form: Keys) -> Keys:
     return z
 
 
-def _trie(patterns: list[str]) -> tuple[Keys, Keys]:
+def _trie(patterns: list[str], gaps: bool) -> tuple[Keys, Keys]:
     # unique node keys of `patterns` and the key of each pattern's last node
     flat = array("Q")
+    flat_gaps = array("Q")
     lengths = array("I")
     for pattern in patterns:
-        forms = pattern.split(" ")
+        fields = pattern.split(" ")
+        forms = fields[0::2] if gaps else fields
         flat.extend(map(_hash, forms))
+        if gaps:
+            flat_gaps.append(0)
+            flat_gaps.extend(map(_hash, fields[1::2]))
         lengths.append(len(forms))
     forms_ = np.frombuffer(flat, np.uint64)
+    steps = forms_
+    if gaps:
+        steps = _node_key(np.frombuffer(flat_gaps, np.uint64), forms_)
     sizes = np.frombuffer(lengths, np.uint32).astype(np.int64)
     offsets = np.cumsum(sizes) - sizes
     ends = np.zeros(sizes.size, np.uint64)
@@ -285,7 +329,7 @@ def _trie(patterns: list[str]) -> tuple[Keys, Keys]:
     node = np.zeros(sizes.size, np.uint64)
     depth = 0
     while active.size:
-        node = _node_key(node, forms_[offsets[active] + depth])
+        node = _node_key(node, (steps if depth else forms_)[offsets[active] + depth])
         levels.append(np.unique(node))
         done = sizes[active] == depth + 1
         ends[active[done]] = node[done]
@@ -319,18 +363,35 @@ def _keys(values: list[int]) -> Keys:
     return np.array(values, np.uint64)
 
 
-def phrase_patterns(phrases: Iterable[str], profile: Profile = FOLD_V1) -> list[str]:
+def _gap_key(gap: str) -> str:
+    # gap mode keys: saved matchers hold them, never change them
+    return "".join(gap.split()).translate(_PUNCTUATION)
+
+
+def phrase_patterns(
+    phrases: Iterable[str], profile: Profile = FOLD_V1, gaps: bool = False
+) -> list[str]:
     """[PhraseMatcher][shingles.match.PhraseMatcher] patterns for phrases as
     written, tokenized with `profile`.
 
     Args:
         phrases: Phrases in any form.
         profile: Tokenizer profile of the texts to match.
+        gaps: Patterns for a matcher with `gaps`.
 
     Returns:
         Sorted unique patterns, without phrases that have no tokens.
     """
-    return sorted({" ".join(tokenize_forms(p, profile)) for p in phrases} - {""})
+    if not gaps:
+        return sorted({" ".join(tokenize_forms(p, profile)) for p in phrases} - {""})
+    patterns = set()
+    for phrase in phrases:
+        tokens = tokenize(phrase, profile)
+        fields = [t.form for t in tokens[:1]]
+        for a, b in zip(tokens, tokens[1:]):
+            fields += [_gap_key(phrase[a.end : b.start]), b.form]
+        patterns.add(" ".join(fields))
+    return sorted(patterns - {""})
 
 
 def phrase_mask(

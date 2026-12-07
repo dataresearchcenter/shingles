@@ -56,7 +56,7 @@ shingles match -p names.txt -i report.txt
 # {"phrase":"european parliament","start":4,"end":23,"text":"European Parliament"}
 ```
 
-`-p` holds one phrase per line, as written. `phrase` is the matched phrase in token forms.
+`-p` holds one phrase per line, as written. `phrase` is the matched phrase in token forms. With `--gaps` the text between tokens must match too, ignoring whitespace: `Jane Doe` then doesn't match `Jane. Doe`, and `phrase` alternates forms and the text between them (`jane  doe`, `support @ microsoft . com`).
 
 ## Fingerprints
 
