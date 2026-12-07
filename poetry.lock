@@ -4491,14 +4491,14 @@ shellingham = ">=1.3.0"
 
 [[package]]
 name = "types-regex"
-version = "2026.11.25.20261127"
+version = "2026.11.30.20261201"
 description = "Typing stubs for regex"
 optional = false
 python-versions = ">=3.10"
 groups = ["dev"]
 files = [
-    {file = "types_regex-2026.11.25.20261127-py3-none-any.whl", hash = "sha256:9cd942da2996e65225c963d9812734f7cb45f979577d11576452c8212d8e065f"},
-    {file = "types_regex-2026.11.25.20261127.tar.gz", hash = "sha256:d3af64aaab09e0db9651c8e5a06693ee2b39ee3c92ba188f0bf1ea9fad1fb636"},
+    {file = "types_regex-2026.11.30.20261201-py3-none-any.whl", hash = "sha256:46af7ed1c3f4492452312b31b211f410f1afbd128203f3bf253cd5755dcc3490"},
+    {file = "types_regex-2026.11.30.20261201.tar.gz", hash = "sha256:269829c3a82e7e3eb18e731ec2f198f62880c5db82906f2e854a3431a115d5f9"},
 ]
 
 [[package]]
@@ -5322,4 +5322,4 @@ lemma = ["pymorphy3", "simplemma"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.11,<3.15"
-content-hash = "436cedbe4b05f3b1a30daada7e90205fc117a91ffa85507009b74a5f4ac683ce"
+content-hash = "f14853c5d0bb33875e92ce7973a8e5dc9442b60ceeaaba946e75a7ab0de5203f"
