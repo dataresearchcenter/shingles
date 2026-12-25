@@ -49,7 +49,7 @@ types-regex = "^2026.11.30"
 pre-commit = "^4.6.2"
 flake8 = ">=6.1,<8.0"
 ipdb = "^0.13.13"
-commitizen = "^4.20.1"
+commitizen = "^4.20.6"
 mkdocstrings-python = "^2.0.11"
 zensical = "^0.1.5"
 putfs = {extras = ["client"], version = "^0.6.5"}
